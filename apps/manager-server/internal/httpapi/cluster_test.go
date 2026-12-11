@@ -195,7 +195,7 @@ func TestClusterScopedProxyCredentialsEncryptionAndRestart(t *testing.T) {
 	if childRecovery == nil || childRecovery == server.appCtx.QuotaCooldownRecoveryService {
 		t.Fatal("child cooldown recovery is missing or inherited from root")
 	}
-	if recovered, err := childRecovery.RecoverOwnedCooldown(ctx, "same.json", "1", "codex"); err != nil || recovered {
+	if recovered, err := childRecovery.RecoverOwnedCooldown(ctx, "same.json", "1", "codex", nil); err != nil || recovered {
 		t.Fatalf("empty child cooldown recovery = %v, %v", recovered, err)
 	}
 	if childRuntime.retention != nil {

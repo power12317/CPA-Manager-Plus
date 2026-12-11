@@ -30,7 +30,7 @@ import { maskSensitiveText, truncateText } from '@/utils/format';
 import { getErrorMessage } from '@/utils/helpers';
 import { normalizeOailbNode } from '@/utils/oailbNode';
 import { getPlanLabel, getPlanPresentation, type PlanDisplayMode } from '@/utils/plans';
-import { formatCompactNumber, formatUsd } from '@/utils/usage';
+import { formatCompactNumber, formatUsd, UNAVAILABLE_COST_DISPLAY } from '@/utils/usage';
 import styles from '../MonitoringCenterPage.module.scss';
 
 type RealtimeLogRow = MonitoringEventRow & {
@@ -62,6 +62,7 @@ type RealtimeEventsPanelProps = {
   eventsLoadedCount: number;
   overallLoading: boolean;
   hasPrices: boolean;
+  pricingUnavailable?: boolean;
   accountDisplayMode: AccountDisplayMode;
   locale: string;
   emptyState: ReactNode;
@@ -1022,6 +1023,7 @@ export function RealtimeEventsPanel({
   eventsLoadedCount,
   overallLoading,
   hasPrices,
+  pricingUnavailable = false,
   accountDisplayMode,
   locale,
   emptyState,
@@ -1386,7 +1388,17 @@ export function RealtimeEventsPanel({
                       tooltipId={`${tooltipIdPrefix}-token-usage-tooltip-${row.id}`}
                     />
                   </td>
-                  <td>{hasPrices ? formatUsd(row.totalCost, 3) : '--'}</td>
+                  <td
+                    title={
+                      pricingUnavailable ? t('usage_analytics.pricing_unavailable_short') : undefined
+                    }
+                  >
+                    {pricingUnavailable
+                      ? UNAVAILABLE_COST_DISPLAY
+                      : hasPrices
+                        ? formatUsd(row.totalCost, 3)
+                        : '--'}
+                  </td>
                 </tr>
               );
             })}

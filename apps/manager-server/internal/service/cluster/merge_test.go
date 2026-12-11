@@ -52,3 +52,29 @@ func TestFederationPreservesArchiveCoverageAcrossInstances(t *testing.T) {
 		t.Fatalf("incorrect auxiliary ranges: %#v", ranges)
 	}
 }
+
+func TestFederationCombinesProviderModelsAndPricingDegradation(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		a := jsonValue(t, `{"summary":{"total_calls":2,"total_tokens":30},"provider_stats":[{"provider":"codex","calls":2,"total_tokens":30,"models":[{"model":"gpt","calls":2,"total_tokens":30}]}],"coverage":{"pricing_unavailable":false,"pricing_affected_from_ms":100,"pricing_affected_to_ms":200,"comparison_affected_from_ms":10,"comparison_affected_to_ms":20}}`)
+		b := jsonValue(t, `{"summary":{"total_calls":3,"total_tokens":40},"provider_stats":[{"provider":"codex","calls":3,"total_tokens":40,"models":[{"model":"gpt","calls":3,"total_tokens":40}]}],"coverage":{"pricing_unavailable":true,"comparison_pricing_unavailable":true,"pricing_affected_from_ms":50,"pricing_affected_to_ms":300,"comparison_affected_from_ms":5,"comparison_affected_to_ms":30,"pricing_affected_models":["gpt"],"fidelity_limitations":["pricing_metrics_unavailable"]}}`)
+		if reverse {
+			a, b = b, a
+		}
+		result := finalizePayload(mergePayload(a, b, "", "/v0/management/monitoring/analytics"), "", "/v0/management/monitoring/analytics", nil).(map[string]any)
+		coverage := result["coverage"].(map[string]any)
+		if coverage["pricing_unavailable"] != true || coverage["comparison_pricing_unavailable"] != true ||
+			number(coverage["pricing_affected_from_ms"]) != 50 || number(coverage["pricing_affected_to_ms"]) != 300 ||
+			number(coverage["comparison_affected_from_ms"]) != 5 || number(coverage["comparison_affected_to_ms"]) != 30 {
+			t.Fatalf("lost pricing degradation scope: %#v", coverage)
+		}
+		providers := result["provider_stats"].([]any)
+		if len(providers) != 1 {
+			t.Fatalf("duplicate provider rows: %#v", providers)
+		}
+		provider := providers[0].(map[string]any)
+		models := provider["models"].([]any)
+		if number(provider["calls"]) != 5 || number(provider["total_tokens"]) != 70 || len(models) != 1 || number(models[0].(map[string]any)["calls"]) != 5 {
+			t.Fatalf("provider/model totals lost: %#v", provider)
+		}
+	}
+}

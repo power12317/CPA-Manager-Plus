@@ -36,6 +36,7 @@ func ratio(a, b float64) float64 {
 }
 
 var grouping = map[string][]string{
+	"provider_stats":   {"provider"},
 	"auxiliary_ranges": {"scope", "from_ms", "to_ms"},
 	"timeline":         {"bucket_ms"}, "traffic_timeline": {"bucket_ms"}, "points": {"bucket_ms"},
 	"hourly_distribution": {"hour"}, "hourly_activity": {"bucket_ms"}, "heatmap": {"weekday", "hour"},
@@ -173,7 +174,7 @@ func mergePayload(left, right any, parent, path string) any {
 		if parent == "id" || parent == "hour" || parent == "hour_index" || parent == "weekday" || parent == "bucket_ms" || parent == "bucket_end_ms" || parent == "now_ms" || parent == "today_start_ms" || parent == "from_ms" || parent == "to_ms" || parent == "limit" || parent == "version" || parent == "batchSize" || parent == "pollIntervalMs" || parent == "queryLimit" || parent == "queueRetentionSeconds" {
 			return a
 		}
-		if strings.HasPrefix(parent, "first_") || parent == "startedAt" || parent == "min_deleted_timestamp_ms" || parent == "comparison_min_deleted_timestamp_ms" {
+		if strings.HasPrefix(parent, "first_") || parent == "startedAt" || parent == "min_deleted_timestamp_ms" || parent == "comparison_min_deleted_timestamp_ms" || parent == "pricing_affected_from_ms" || parent == "comparison_affected_from_ms" {
 			if a == 0 {
 				return b
 			}
@@ -182,7 +183,7 @@ func mergePayload(left, right any, parent, path string) any {
 			}
 			return math.Min(a, b)
 		}
-		if strings.HasPrefix(parent, "last") || strings.HasPrefix(parent, "next_") || strings.Contains(parent, "timestamp") || strings.Contains(parent, "updated") || strings.Contains(parent, "generated") || strings.HasSuffix(parent, "AtMs") || strings.HasPrefix(parent, "max_") {
+		if strings.HasPrefix(parent, "last") || strings.HasPrefix(parent, "next_") || strings.Contains(parent, "timestamp") || strings.Contains(parent, "updated") || strings.Contains(parent, "generated") || strings.HasSuffix(parent, "AtMs") || strings.HasPrefix(parent, "max_") || parent == "pricing_affected_to_ms" || parent == "comparison_affected_to_ms" {
 			return math.Max(a, b)
 		}
 		if strings.Contains(parent, "rate") || strings.Contains(parent, "share") || strings.Contains(parent, "percent") || strings.HasPrefix(parent, "p95_") || parent == "intensity" {

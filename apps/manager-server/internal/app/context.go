@@ -76,6 +76,19 @@ type Context struct {
 	DatabaseMaintenance            DatabaseMaintenanceStatusProvider
 }
 
+// UsageQueryLimit is shared by compatible usage and model sampling. Standalone
+// handlers without a manager config service retain the process default.
+func (a *Context) UsageQueryLimit(ctx context.Context) (int, error) {
+	if limit := a.CollectorService.EffectiveCollector(model.ManagerCollectorConfig{}).QueryLimit; limit > 0 {
+		return limit, nil
+	}
+	if a.ManagerConfigService == nil {
+		return a.Config.QueryLimit, nil
+	}
+	cfg, _, _, err := a.ManagerConfigService.ResolveManagerConfigWithSource(ctx)
+	return cfg.Collector.QueryLimit, err
+}
+
 func FromExisting(
 	cfg config.Config,
 	st *store.Store,

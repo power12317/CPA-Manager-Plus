@@ -16,7 +16,9 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/security"
 	clustersvc "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cluster"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/managerconfig"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/store"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/testutil"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/usage"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/worker"
 )
 
@@ -85,8 +87,11 @@ func TestGlobalMonitoringRootlessClusterLifecycle(t *testing.T) {
 	}
 	child := rt.(*instanceRuntime)
 	finishMonitoringStartup(t, ctx, child)
-	// New connections retain their original auto mode and 500ms defaults.
+	// The local row keeps its defaults, while the runtime inherits the root mode.
 	monitoringSignal(t, ctx, started)
+	if mode := child.server.appCtx.CollectorService.Status().Mode; mode != "http" {
+		t.Fatalf("runtime mode=%q, want global http", mode)
+	}
 	get := func() managerconfig.Response {
 		response := testutil.Request(t, root.Handler(), "GET", "/usage-service/config", "", testutil.AdminKey)
 		testutil.RequireStatus(t, response, 200)
@@ -206,6 +211,295 @@ func TestGlobalMonitoringRootlessClusterLifecycle(t *testing.T) {
 	}
 	if setup, ok, err := db.LoadSetup(ctx); err != nil || ok {
 		t.Fatalf("unexpected root binding: %+v %v %v", setup, ok, err)
+	}
+}
+
+func TestGlobalMonitoringRuntimeAndQueryLimits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	type pop struct {
+		count, auth string
+		at          time.Time
+	}
+	newCPA := func(retention *atomic.Int32) (*httptest.Server, chan pop) {
+		pops := make(chan pop, 32)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v0/management/config":
+				fmt.Fprintf(w, `{"redis-usage-queue-retention-seconds":%d}`, retention.Load())
+			case "/v0/management/usage-queue":
+				select {
+				case pops <- pop{r.URL.Query().Get("count"), r.Header.Get("Authorization"), time.Now()}:
+				case <-r.Context().Done():
+				}
+				fmt.Fprint(w, "[]")
+			default:
+				fmt.Fprint(w, "{}")
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv, pops
+	}
+	next := func(ch chan pop, count, key string) time.Time {
+		t.Helper()
+		select {
+		case p := <-ch:
+			if p.count != count || p.auth != "Bearer "+key {
+				t.Fatalf("unexpected batch size %q or instance credential", p.count)
+			}
+			return p.at
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+			return time.Time{}
+		}
+	}
+	var keepA, keepB atomic.Int32
+	keepA.Store(60)
+	keepB.Store(1)
+	a, popsA := newCPA(&keepA)
+	b, popsB := newCPA(&keepB)
+	cfg := testutil.NewConfig(t)
+	cfg.CollectorMode, cfg.PollInterval = "http", 10*time.Second
+	db := testutil.NewStore(t, cfg)
+	protector, _ := security.NewProtector(make([]byte, 32))
+	root := New(cfg, db, collector.NewManager(cfg, db))
+	cluster := root.EnableCluster(protector)
+	cluster.Start(ctx)
+	defer func() { _ = cluster.Close(context.Background()) }()
+	input := clustersvc.Input{Name: "A", BaseURL: a.URL, ManagementKey: "key-A", Enabled: true}
+	id, err := cluster.Save(ctx, "", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next(popsA, "100", "key-A")
+	rt, err := cluster.Runtime(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := rt.(*instanceRuntime)
+	finishMonitoringStartup(t, ctx, child)
+	save := func(body string, status int) {
+		t.Helper()
+		rr := testutil.Request(t, root.Handler(), "PUT", "/usage-service/config", `{"config":{"collector":`+body+`}}`, testutil.AdminKey)
+		testutil.RequireStatus(t, rr, status)
+	}
+	save(`{"collectorMode":"http","pollIntervalMs":2000,"batchSize":50,"queryLimit":2}`, 200)
+	first := next(popsA, "50", "key-A")
+	inputB := clustersvc.Input{Name: "B", BaseURL: b.URL, ManagementKey: "key-B", Enabled: true}
+	if _, err := cluster.Save(ctx, "", inputB); err == nil {
+		t.Fatal("new child accepted an interval longer than its retention")
+	}
+	keepB.Store(2)
+	idB, err := cluster.Save(ctx, "", inputB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next(popsB, "50", "key-B")
+	save(`{"pollIntervalMs":2001}`, 400)
+	saved, _, err := db.LoadManagerConfig(ctx)
+	if err != nil || saved.Collector.PollIntervalMS != 2000 {
+		t.Fatal("failed validation changed the root policy")
+	}
+	local, _, err := child.server.appCtx.Store.LoadManagerConfig(ctx)
+	if err != nil || local.Collector.PollIntervalMS != 500 || local.Collector.BatchSize != 100 || local.Collector.CollectorMode != "auto" {
+		t.Fatal("global edit rewrote the child database")
+	}
+	// An older client can still submit instance-local parameters. They must
+	// neither restart this consumer nor override the global query policy.
+	scoped := testutil.Request(t, root.Handler(), "PUT", "/api/instances/"+id+"/usage-service/config",
+		`{"config":{"collector":{"collectorMode":"resp","pollIntervalMs":250,"batchSize":4,"queryLimit":42}}}`, testutil.AdminKey)
+	testutil.RequireStatus(t, scoped, 200)
+	var effective managerconfig.Response
+	testutil.DecodeJSON(t, scoped, &effective)
+	if got := effective.Config.Collector; got.CollectorMode != "http" || got.PollIntervalMS != 2000 || got.BatchSize != 50 || got.QueryLimit != 2 {
+		t.Fatalf("scoped save changed the effective policy: %+v", got)
+	}
+	events := []usage.Event{compatEvent("first", 1), compatEvent("second", 2), compatEvent("third", 3)}
+	for _, st := range []*store.Store{db, child.server.appCtx.Store} {
+		if _, err := st.InsertEvents(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkLimits := func(want int) {
+		t.Helper()
+		for _, prefix := range []string{"", "/api/instances/" + id} {
+			for path, field := range map[string]string{"/usage": "total_requests", "/model-prices/usage-summary": "sampled_events"} {
+				rr := testutil.Request(t, root.Handler(), "GET", prefix+"/v0/management"+path, "", testutil.AdminKey)
+				testutil.RequireStatus(t, rr, 200)
+				var result map[string]any
+				testutil.DecodeJSON(t, rr, &result)
+				if result[field] != float64(want) {
+					t.Fatalf("%s%s %s=%v, want %d", prefix, path, field, result[field], want)
+				}
+			}
+		}
+	}
+	checkLimits(2)
+	save(`{"queryLimit":1}`, 200)
+	checkLimits(1)
+	gap := next(popsA, "50", "key-A").Sub(first)
+	t.Logf("empty HTTP queue interval %v, count=50", gap)
+	if gap < 1700*time.Millisecond {
+		t.Fatal("query-only edit restarted collection or child polled at its local default")
+	}
+	inputB.Enabled = false
+	if _, err := cluster.Save(ctx, idB, inputB); err != nil {
+		t.Fatal(err)
+	}
+	save(`{"pollIntervalMs":60000}`, 200)
+	next(popsA, "50", "key-A")
+	input.ManagementKey = "new-A"
+	if _, err := cluster.Save(ctx, id, input); err != nil {
+		t.Fatal(err)
+	}
+	next(popsA, "50", "new-A")
+	save(`{"enabled":false}`, 200)
+	checkLimits(1)
+	save(`{"enabled":true}`, 200)
+	next(popsA, "50", "new-A")
+	if err := cluster.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	root = New(cfg, db, collector.NewManager(cfg, db))
+	cluster = root.EnableCluster(protector)
+	cluster.Start(ctx)
+	next(popsA, "50", "new-A")
+	rr := testutil.Request(t, root.Handler(), "GET", "/api/instances/"+id+"/usage-service/config", "", testutil.AdminKey)
+	testutil.RequireStatus(t, rr, 200)
+	var result managerconfig.Response
+	testutil.DecodeJSON(t, rr, &result)
+	settings := result.Config.Collector
+	if settings.QueryLimit != 1 || settings.PollIntervalMS != 60000 || settings.BatchSize != 50 || settings.CollectorMode != "http" {
+		t.Fatalf("wrong policy on restart: %+v", settings)
+	}
+	// B was paused while the global interval grew beyond its own retention.
+	// Its first pop must wait for a valid interval, without stopping A.
+	before := len(popsB)
+	inputB.Enabled = true
+	if _, err := cluster.Save(ctx, idB, inputB); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := cluster.Runtime(idB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bChild := resumed.(*instanceRuntime)
+	finishMonitoringStartup(t, ctx, bChild)
+	for bChild.server.appCtx.CollectorService.Status().Collector != "error" {
+		select {
+		case <-ctx.Done():
+			t.Fatal("incompatible retention did not surface in collector status")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if len(popsB) != before {
+		t.Fatal("resumed child consumed outside its retention window")
+	}
+	save(`{"pollIntervalMs":1000,"batchSize":25}`, 200)
+	next(popsA, "25", "new-A")
+	for range before {
+		<-popsB
+	}
+	next(popsB, "25", "key-B")
+}
+
+func TestStandaloneSavedQueryLimitDoesNotTruncateExport(t *testing.T) {
+	cfg := testutil.NewConfig(t)
+	handler, db := newCompatHandler(t, cfg, nil)
+	if _, err := db.InsertEvents(context.Background(), []usage.Event{compatEvent("one", 1), compatEvent("two", 2)}); err != nil {
+		t.Fatal(err)
+	}
+	saved := testutil.Request(t, handler, "PUT", "/usage-service/config", `{"config":{"collector":{"enabled":false,"queryLimit":1}}}`, testutil.AdminKey)
+	testutil.RequireStatus(t, saved, 200)
+	rr := testutil.Request(t, handler, "GET", "/v0/management/usage", "", testutil.AdminKey)
+	testutil.RequireStatus(t, rr, 200)
+	var result struct {
+		Total int `json:"total_requests"`
+	}
+	testutil.DecodeJSON(t, rr, &result)
+	if result.Total != 1 {
+		t.Fatalf("saved queryLimit ignored: %d", result.Total)
+	}
+	export := testutil.Request(t, handler, "GET", "/v0/management/usage/export", "", testutil.AdminKey)
+	testutil.RequireStatus(t, export, 200)
+	decoder := json.NewDecoder(export.Body)
+	for range 2 {
+		var event usage.Event
+		if err := decoder.Decode(&event); err != nil {
+			t.Fatalf("export truncated: %v", err)
+		}
+	}
+}
+
+func TestGlobalMonitoringEnvironmentPolicyAndDefaultPause(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	pops := make(chan struct{}, 8)
+	cpa := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer env-key" {
+			t.Error("lost environment binding")
+			w.WriteHeader(401)
+			return
+		}
+		switch r.URL.Path {
+		case "/v0/management/usage-queue":
+			if r.URL.Query().Get("count") != "50" {
+				t.Error("environment startup overwrote saved batch size")
+			}
+			pops <- struct{}{}
+			fmt.Fprint(w, "[]")
+		default:
+			fmt.Fprint(w, `{"redis-usage-queue-retention-seconds":60}`)
+		}
+	}))
+	defer cpa.Close()
+	cfg := testutil.NewConfig(t)
+	cfg.CPAUpstreamURL, cfg.ManagementKey, cfg.CollectorMode = cpa.URL, "env-key", "resp"
+	cfg.TLSSkipVerify = true
+	db := testutil.NewStore(t, cfg)
+	protector, _ := security.NewProtector(make([]byte, 32))
+	root := New(cfg, db, collector.NewManager(cfg, db))
+	cluster := root.EnableCluster(protector)
+	cluster.Start(ctx)
+	defer func() {
+		_ = cluster.Close(context.Background())
+		_ = root.appCtx.CollectorService.Stop(context.Background())
+	}()
+	policy := model.ManagerCollectorConfig{CollectorMode: "http", PollIntervalMS: 60000, BatchSize: 50, QueryLimit: 3}
+	if _, err := root.appCtx.ManagerConfigService.Update(ctx, model.ManagerConfig{Collector: policy}); err != nil {
+		t.Fatal(err)
+	}
+	monitoringSignal(t, ctx, pops)
+	input := clustersvc.Input{Name: "Default", BaseURL: cpa.URL, Enabled: false}
+	if _, err := cluster.Save(ctx, clustersvc.DefaultID, input); err != nil {
+		t.Fatal(err)
+	}
+	if err := cluster.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.appCtx.CollectorService.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	root = New(cfg, db, collector.NewManager(cfg, db))
+	cluster = root.EnableCluster(protector)
+	cluster.Start(ctx)
+	worker.NewCollectorWorker(cfg, db, root.appCtx.CollectorService).Start(ctx)
+	for _, enabled := range []bool{false, true} {
+		if _, err := root.appCtx.ManagerConfigService.Update(ctx, model.ManagerConfig{Collector: model.ManagerCollectorConfig{Enabled: &enabled}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if root.appCtx.CollectorService.Status().Collector != "stopped" || len(pops) != 0 {
+		t.Fatal("paused default instance consumed after restart or global toggle")
+	}
+	input.Enabled = true
+	if _, err := cluster.Save(ctx, clustersvc.DefaultID, input); err != nil {
+		t.Fatal(err)
+	}
+	monitoringSignal(t, ctx, pops)
+	value, err := root.appCtx.ManagerConfigService.Get(ctx)
+	if err != nil || value.Source != "env" || !value.Config.Collector.TLSSkipVerify || value.Config.Collector.PollIntervalMS != 60000 || value.Config.Collector.QueryLimit != 3 || value.Config.Collector.CollectorMode != "http" {
+		t.Fatalf("lost saved environment policy: %+v %v", value, err)
 	}
 }
 

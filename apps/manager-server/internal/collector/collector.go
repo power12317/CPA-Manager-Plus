@@ -81,6 +81,12 @@ func NewManager(base config.Config, store *store.Store) *Manager {
 }
 
 func (m *Manager) Start(ctx context.Context, cfg RuntimeConfig) {
+	m.StartWithCheck(ctx, cfg, nil)
+}
+
+// StartWithCheck runs admission in the consumer's own cancellable lifecycle.
+// An unavailable instance retries independently without holding the cluster lock.
+func (m *Manager) StartWithCheck(ctx context.Context, cfg RuntimeConfig, check func(context.Context, RuntimeConfig) error) {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	if err := m.stopAndWait(ctx); err != nil {
@@ -108,7 +114,22 @@ func (m *Manager) Start(ctx context.Context, cfg RuntimeConfig) {
 	}
 	done := make(chan struct{})
 	m.done = done
-	go func() { defer close(done); m.run(runCtx, cfg) }()
+	go func() {
+		defer close(done)
+		if check != nil {
+			for backoff := time.Second; runCtx.Err() == nil; backoff = nextBackoff(backoff) {
+				if err := check(runCtx, cfg); err != nil {
+					m.markError("queue retention", err)
+					sleep(runCtx, backoff)
+					continue
+				}
+				break
+			}
+		}
+		if runCtx.Err() == nil {
+			m.run(runCtx, cfg)
+		}
+	}()
 }
 
 func (m *Manager) Stop() {

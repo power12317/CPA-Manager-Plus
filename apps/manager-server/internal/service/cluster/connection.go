@@ -31,7 +31,7 @@ func PrepareConnection(ctx context.Context, settings *managerconfig.Service, con
 		cfg.CodexInspection = model.DefaultCodexInspectionConfig()
 	}
 	if managerconfig.ManagerCollectorEnabled(cfg) {
-		if err := cpa.ValidateCollectorConfig(ctx, connection.CPABaseURL, connection.ManagementKey, cfg.Collector.PollIntervalMS); err != nil {
+		if err := settings.ValidateCollector(ctx, cfg); err != nil {
 			return cfg, err
 		}
 		if err := cpa.SetUsageStatisticsEnabled(ctx, connection.CPABaseURL, connection.ManagementKey, true); err != nil {

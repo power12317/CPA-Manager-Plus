@@ -32,7 +32,12 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) {
 		}
 		response.JSON(w, http.StatusOK, status)
 	case path == "/v0/management/model-prices/usage-summary" && r.Method == http.MethodGet:
-		summary, err := h.App.ModelPriceService.UsageSummary(r.Context(), h.App.Config.QueryLimit)
+		limit, err := h.App.UsageQueryLimit(r.Context())
+		if err != nil {
+			response.Error(w, http.StatusInternalServerError, err)
+			return
+		}
+		summary, err := h.App.ModelPriceService.UsageSummary(r.Context(), limit)
 		if err != nil {
 			response.Error(w, http.StatusInternalServerError, err)
 			return

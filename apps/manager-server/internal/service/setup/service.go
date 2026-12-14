@@ -176,13 +176,11 @@ func (s *Service) Setup(ctx context.Context, req Request, _ string) (Result, err
 	managerCfg.Collector.PollIntervalMS = req.PollIntervalMS
 	managerCfg.Collector.QueryLimit = req.QueryLimit
 	managerCfg.Collector.TLSSkipVerify = req.TLSSkipVerify
+	if err := s.managerConfigService.ValidateGlobalInterval(ctx, managerCfg.Collector.PollIntervalMS); err != nil {
+		return Result{}, err
+	}
 	if requestMonitoringEnabled {
-		if err := cpa.ValidateCollectorConfig(
-			ctx,
-			managerCfg.CPAConnection.CPABaseURL,
-			managerCfg.CPAConnection.ManagementKey,
-			managerCfg.Collector.PollIntervalMS,
-		); err != nil {
+		if err := s.managerConfigService.ValidateCollector(ctx, managerCfg); err != nil {
 			return Result{}, err
 		}
 	}

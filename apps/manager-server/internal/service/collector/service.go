@@ -2,16 +2,47 @@ package collector
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	collectorpkg "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/collector"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/config"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cpa"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/store"
 )
 
 type Service struct {
-	manager *collectorpkg.Manager
-	control *Control
+	manager          *collectorpkg.Manager
+	control          *Control
+	instance         bool
+	registryDisabled bool            // guarded by control.mu
+	running          *pendingRuntime // guarded by control.mu
+	validated        atomic.Pointer[retentionCheck]
+}
+
+type retentionCheck struct {
+	url, key   string
+	intervalMS int
+}
+
+func (s *Service) ValidateRetention(ctx context.Context, url, key string, intervalMS int) error {
+	if err := cpa.ValidateCollectorConfig(ctx, url, key, intervalMS); err != nil {
+		return err
+	}
+	if s != nil && s.instance {
+		s.validated.Store(&retentionCheck{url, key, intervalMS})
+	}
+	return nil
+}
+
+// Existing databases can predate global settings. Validate before their first
+// pop, but do not make a pure off/on toggle depend on another network probe.
+func (s *Service) checkRetention(ctx context.Context, cfg collectorpkg.RuntimeConfig) error {
+	check := retentionCheck{cfg.CPAUpstreamURL, cfg.ManagementKey, int(cfg.PollInterval.Milliseconds())}
+	if previous := s.validated.Load(); previous != nil && *previous == check {
+		return nil
+	}
+	return s.ValidateRetention(ctx, check.url, check.key, check.intervalMS)
 }
 
 func New(manager *collectorpkg.Manager) *Service {
@@ -29,10 +60,12 @@ func (s *Service) StartRuntime(ctx context.Context, cfg collectorpkg.RuntimeConf
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.control.pending[s] = pendingRuntime{ctx: ctx, cfg: cfg}
-		if !s.control.enabled {
-			return nil
+		runtime := pendingRuntime{ctx: ctx, cfg: cfg}
+		s.control.pending[s] = runtime
+		if s.control.enabled {
+			s.control.start(s, runtime)
 		}
+		return nil
 	}
 	s.manager.Start(ctx, cfg)
 	return nil
@@ -43,6 +76,7 @@ func (s *Service) Stop(ctx context.Context) error {
 		s.control.mu.Lock()
 		defer s.control.mu.Unlock()
 		delete(s.control.pending, s)
+		s.running = nil
 	}
 	return s.stopAndWait(ctx)
 }

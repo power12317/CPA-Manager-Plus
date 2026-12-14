@@ -87,9 +87,14 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Export(w, r)
 			return
 		}
+		limit, err := h.App.UsageQueryLimit(r.Context())
+		if err != nil {
+			response.Error(w, http.StatusInternalServerError, err)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		writer := &countingWriter{writer: w}
-		err := h.App.UsageService.WriteCompatibleUsage(r.Context(), writer, h.App.Config.QueryLimit)
+		err = h.App.UsageService.WriteCompatibleUsage(r.Context(), writer, limit)
 		if err != nil {
 			if writer.written == 0 {
 				response.Error(w, http.StatusInternalServerError, err)

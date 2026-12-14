@@ -733,8 +733,16 @@ describe('Global Manager monitoring configuration', () => {
         config: {
           ...MANAGER_CONFIG_RESPONSE.config,
           cpaConnection: { cpaBaseUrl: '', managementKeyConfigured: false },
-          collector: { ...MANAGER_CONFIG_RESPONSE.config.collector, enabled },
+          collector: {
+            ...MANAGER_CONFIG_RESPONSE.config.collector,
+            enabled,
+            collectorMode: 'http',
+            pollIntervalMs: 90000,
+            batchSize: 50,
+            queryLimit: 1234,
+          },
         },
+        cpaUsage: undefined,
         requestMonitoringAvailable: true,
       };
       mocks.getManagerConfig.mockResolvedValue(response);
@@ -758,7 +766,7 @@ describe('Global Manager monitoring configuration', () => {
         'http://panel.local',
         expect.objectContaining({
           cpaConnection: expect.objectContaining({ cpaBaseUrl: '' }),
-          collector: expect.objectContaining({ enabled: !enabled }),
+          collector: { ...response.config.collector, enabled: !enabled },
         }),
         'management-key'
       );

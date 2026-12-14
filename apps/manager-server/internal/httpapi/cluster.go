@@ -32,14 +32,9 @@ import (
 // EnableCluster adds the control plane without altering the legacy instance.
 // Call Start on the returned service only once the HTTP listener is serving.
 func (s *Server) EnableCluster(protector *security.Protector) *clustersvc.Service {
-	rootConfig, _, _, err := s.appCtx.ManagerConfigService.ResolveManagerConfigWithSource(context.Background())
-	enabled := err == nil && managerconfig.ManagerCollectorEnabled(rootConfig)
-	if err != nil {
-		log.Printf("[collector] load global monitoring setting: %v", err)
-	}
-	control := collectorsvc.NewControl(enabled)
+	control := collectorsvc.NewControl(false)
 	s.appCtx.CollectorService.UseControl(control)
-	legacy := &instanceRuntime{server: s, handler: s.handler, legacy: true, control: control}
+	legacy := &instanceRuntime{server: s, handler: s.handler, legacy: true}
 	factory := func(ctx context.Context, id string) (clustersvc.Runtime, error) {
 		cfg := s.appCtx.Config
 		cfg.DataDir = filepath.Join(filepath.Dir(cfg.DBPath), "instances", id)
@@ -69,14 +64,32 @@ func (s *Server) EnableCluster(protector *security.Protector) *clustersvc.Servic
 		}
 		manager := collector.NewManager(cfg, db)
 		child := New(cfg, db, manager)
-		child.appCtx.CollectorService.UseControl(control)
+		child.appCtx.CollectorService.UseInstanceControl(control)
 		// Authenticate every request against the central credential, including
 		// after an administrator rotates it. Never accept a CPA key here.
 		child.appCtx.AdminAuthService = s.appCtx.AdminAuthService
-		return &instanceRuntime{server: child, handler: child.handler, closeLock: lock.Close, control: control}, nil
+		return &instanceRuntime{server: child, handler: child.handler, closeLock: lock.Close}, nil
 	}
 	service := clustersvc.New(s.appCtx.Store.Settings, factory, legacy)
 	s.appCtx.ManagerConfigService.UseGlobalCollectorControl(control, service)
+	rootConfig, _, _, err := s.appCtx.ManagerConfigService.ResolveManagerConfigWithSource(context.Background())
+	if err != nil {
+		log.Printf("[collector] load global monitoring setting: %v", err)
+	} else {
+		_ = control.Configure(context.Background(), nil, rootConfig)
+	}
+	// The root worker starts independently of the asynchronous registry load.
+	// Respect a saved default-instance pause before it can issue its first pop.
+	if entries, err := s.appCtx.Store.Settings.LoadInstances(context.Background()); err != nil {
+		log.Printf("[collector] load default instance state: %v", err)
+		_ = s.appCtx.CollectorService.SetRegistryEnabled(context.Background(), false)
+	} else {
+		for _, entry := range entries {
+			if entry.ID == clustersvc.DefaultID && !entry.Enabled {
+				_ = s.appCtx.CollectorService.SetRegistryEnabled(context.Background(), false)
+			}
+		}
+	}
 	s.handler = &clustercontroller.Handler{Service: service, Auth: s.appCtx.AdminAuthService, Next: s.handler}
 	return service
 }
@@ -94,7 +107,6 @@ type instanceRuntime struct {
 	wal        *sqliterepo.WALMaintenance
 	retention  *worker.UsageArchiveRetentionWorker
 	migration  *worker.UsageCacheAccountingMigrationWorker
-	control    *collectorsvc.Control
 }
 
 func (r *instanceRuntime) Connection(ctx context.Context) (model.ManagerCPAConnectionConfig, error) {
@@ -106,6 +118,17 @@ func (r *instanceRuntime) Connection(ctx context.Context) (model.ManagerCPAConne
 func (r *instanceRuntime) connection(ctx context.Context) (model.ManagerCPAConnectionConfig, error) {
 	cfg, _, _, err := r.server.appCtx.ManagerConfigService.ResolveManagerConfigWithSource(ctx)
 	return cfg.CPAConnection, err
+}
+
+func (r *instanceRuntime) ValidateMonitoringInterval(ctx context.Context, intervalMS int) error {
+	r.mu.RLock()
+	app := r.server.appCtx
+	cfg, _, _, err := app.ManagerConfigService.ResolveManagerConfigWithSource(ctx)
+	r.mu.RUnlock()
+	if err != nil || !managerconfig.ManagerCollectorEnabled(cfg) || !managerconfig.ConnectionComplete(cfg) {
+		return err
+	}
+	return app.CollectorService.ValidateRetention(ctx, cfg.CPAConnection.CPABaseURL, cfg.CPAConnection.ManagementKey, intervalMS)
 }
 
 func (r *instanceRuntime) Configure(ctx context.Context, connection model.ManagerCPAConnectionConfig) error {
@@ -202,6 +225,7 @@ func (r *instanceRuntime) FederationHints(ctx context.Context, req *http.Request
 
 func (r *instanceRuntime) Start(parent context.Context) {
 	if r.legacy {
+		_ = r.server.appCtx.CollectorService.SetRegistryEnabled(parent, true)
 		return
 	}
 	r.mu.Lock()
@@ -213,7 +237,7 @@ func (r *instanceRuntime) Start(parent context.Context) {
 		previous := r.server.appCtx
 		manager := collector.NewManager(previous.Config, previous.Store)
 		r.server = New(previous.Config, previous.Store, manager)
-		r.server.appCtx.CollectorService.UseControl(r.control)
+		r.server.appCtx.CollectorService.ResumeInstanceControl(previous.CollectorService)
 		r.server.appCtx.AdminAuthService = previous.AdminAuthService
 		r.handler = r.server.handler
 	}
@@ -316,7 +340,7 @@ func (r *instanceRuntime) Start(parent context.Context) {
 
 func (r *instanceRuntime) Stop(ctx context.Context) error {
 	if r.legacy {
-		return nil
+		return r.server.appCtx.CollectorService.SetRegistryEnabled(ctx, false)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

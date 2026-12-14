@@ -1055,19 +1055,25 @@ export function ConfigPage({ managerOnly = false }: { managerOnly?: boolean } = 
       return;
     }
     try {
+      const savedCollector = managerConfig?.collector ?? MANAGER_COLLECTOR_DEFAULT;
       const pollIntervalMs = managerRequestMonitoringEnabled
         ? readManagerPositiveInteger(
             managerPollIntervalMs,
             t('config_management.manager.poll_interval_ms')
           )
-        : MANAGER_COLLECTOR_DEFAULT.pollIntervalMs;
+        : savedCollector.pollIntervalMs;
       const batchSize = managerRequestMonitoringEnabled
         ? readManagerPositiveInteger(managerBatchSize, t('config_management.manager.batch_size'))
-        : MANAGER_COLLECTOR_DEFAULT.batchSize;
+        : savedCollector.batchSize;
       const queryLimit = managerRequestMonitoringEnabled
         ? readManagerPositiveInteger(managerQueryLimit, t('config_management.manager.query_limit'))
-        : MANAGER_COLLECTOR_DEFAULT.queryLimit;
-      if (managerRequestMonitoringEnabled && pollIntervalMs > managerRetentionSeconds * 1000) {
+        : savedCollector.queryLimit;
+      // When no root CPA is bound only the server knows each instance's retention.
+      if (
+        managerRequestMonitoringEnabled &&
+        (managerCPAUsage || !managerRequestMonitoringAvailable) &&
+        pollIntervalMs > managerRetentionSeconds * 1000
+      ) {
         showNotification(t('config_management.manager.poll_interval_retention_error'), 'error');
         return;
       }
@@ -1088,9 +1094,11 @@ export function ConfigPage({ managerOnly = false }: { managerOnly?: boolean } = 
         }),
         cpaConnection,
         collector: {
-          ...(managerConfig?.collector ?? MANAGER_COLLECTOR_DEFAULT),
+          ...savedCollector,
           enabled: managerRequestMonitoringEnabled,
-          collectorMode: managerCollectorMode,
+          collectorMode: managerRequestMonitoringEnabled
+            ? managerCollectorMode
+            : savedCollector.collectorMode,
           pollIntervalMs,
           batchSize,
           queryLimit,

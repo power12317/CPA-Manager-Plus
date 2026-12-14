@@ -44,7 +44,9 @@ type fakeRuntime struct {
 	peak       *atomic.Int32
 }
 
-func (r *fakeRuntime) ServeHTTP(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }
+func (r *fakeRuntime) ServeHTTP(w http.ResponseWriter, _ *http.Request)      { w.WriteHeader(200) }
+func (r *fakeRuntime) ValidateMonitoringInterval(context.Context, int) error { return nil }
+
 func (r *fakeRuntime) Connection(context.Context) (model.ManagerCPAConnectionConfig, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -218,6 +220,8 @@ type delayedOnlineRuntime struct {
 func (r *delayedOnlineRuntime) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
+func (r *delayedOnlineRuntime) ValidateMonitoringInterval(context.Context, int) error { return nil }
+
 func (r *delayedOnlineRuntime) Connection(context.Context) (model.ManagerCPAConnectionConfig, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

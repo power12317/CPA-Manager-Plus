@@ -36,6 +36,7 @@ type Repository interface {
 type Runtime interface {
 	http.Handler
 	Connection(context.Context) (model.ManagerCPAConnectionConfig, error)
+	ValidateMonitoringInterval(context.Context, int) error
 	Configure(context.Context, model.ManagerCPAConnectionConfig) error
 	Credentials(context.Context) ([]map[string]any, error)
 	Online(context.Context) bool

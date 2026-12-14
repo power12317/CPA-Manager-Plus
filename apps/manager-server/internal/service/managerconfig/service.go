@@ -58,6 +58,7 @@ type Service struct {
 // the root's own connection or any instance's collector configuration.
 type RequestMonitoringScope interface {
 	HasMonitoringConnection(context.Context) (bool, error)
+	ValidateMonitoringInterval(context.Context, int) error
 }
 
 func (s *Service) UseGlobalCollectorControl(control *collectorservice.Control, scope RequestMonitoringScope) {
@@ -80,25 +81,38 @@ func (s *Service) monitoringAvailability(ctx context.Context, cfg store.ManagerC
 }
 
 // ApplyCollectorConfig also serves setup writes, which persist through the
-// existing setup service rather than Update. The root flag is the sole authority.
+// existing setup service rather than Update.
 func (s *Service) ApplyCollectorConfig(ctx context.Context, cfg store.ManagerConfig) error {
-	enabled := ManagerCollectorEnabled(cfg)
-	if s.control != nil && !enabled {
-		if err := s.control.SetEnabled(ctx, false); err != nil {
-			return err
-		}
+	if s.control != nil {
+		return s.control.Configure(ctx, s.collector, cfg)
 	}
-	if enabled && cfg.CPAConnection.CPABaseURL != "" && cfg.CPAConnection.ManagementKey != "" {
-		if err := s.collector.Start(context.Background(), cfg); err != nil {
-			return err
-		}
-	} else if err := s.collector.Stop(ctx); err != nil {
-		return err
+	if ManagerCollectorEnabled(cfg) && ConnectionComplete(cfg) {
+		return s.collector.Start(context.Background(), cfg)
 	}
-	if s.control != nil && enabled {
-		return s.control.SetEnabled(ctx, true)
+	return s.collector.Stop(ctx)
+}
+
+func (s *Service) ValidateCollector(ctx context.Context, cfg store.ManagerConfig) error {
+	settings := cfg.Collector
+	if s.control == nil {
+		settings = s.collector.EffectiveCollector(settings)
 	}
-	return nil
+	return s.collector.ValidateRetention(ctx, cfg.CPAConnection.CPABaseURL, cfg.CPAConnection.ManagementKey, settings.PollIntervalMS)
+}
+
+func (s *Service) ValidateGlobalInterval(ctx context.Context, intervalMS int) error {
+	if s.monitoringScope == nil || s.collector.EffectiveCollector(store.ManagerCollectorConfig{}).PollIntervalMS == intervalMS {
+		return nil
+	}
+	if intervalMS > 3600000 {
+		return errors.New("pollIntervalMs must be less than or equal to CPA redis-usage-queue-retention-seconds (3600 seconds)")
+	}
+	return s.monitoringScope.ValidateMonitoringInterval(ctx, intervalMS)
+}
+
+func (s *Service) publicConfig(cfg store.ManagerConfig) PublicManagerConfig {
+	cfg.Collector = s.collector.EffectiveCollector(cfg.Collector)
+	return PublicConfig(cfg)
 }
 
 func New(cfg config.Config, store *store.Store, collector *collectorservice.Service) *Service {
@@ -129,7 +143,7 @@ func (s *Service) Get(ctx context.Context) (Response, error) {
 		}
 	}
 	return Response{
-		Config:                     PublicConfig(cfg),
+		Config:                     s.publicConfig(cfg),
 		Source:                     string(source),
 		CPAUsage:                   cpaUsage,
 		RequestMonitoringAvailable: available,
@@ -179,15 +193,26 @@ func (s *Service) Update(ctx context.Context, submitted store.ManagerConfig) (Re
 		return Response{}, err
 	}
 	next := s.MergeSubmittedManagerConfig(current, submitted)
+	// A partial monitoring update carries no transport configuration. Keep
+	// the binding's TLS setting, including an environment-owned true value.
+	if s.control != nil && submitted.Collector.Queue == "" && submitted.Collector.PopSide == "" && !submitted.Collector.TLSSkipVerify {
+		next.Collector.TLSSkipVerify = current.Collector.TLSSkipVerify
+	}
 	withSubmittedEnabled := current
 	withSubmittedEnabled.Collector.Enabled = next.Collector.Enabled
 	monitoringControlOnly := s.control != nil && reflect.DeepEqual(withSubmittedEnabled, next)
 	environmentCurrent := current
 	if s.control != nil {
 		environmentCurrent.Collector.Enabled = next.Collector.Enabled
+		environmentCurrent.Collector.CollectorMode = next.Collector.CollectorMode
+		environmentCurrent.Collector.PollIntervalMS = next.Collector.PollIntervalMS
+		environmentCurrent.Collector.BatchSize = next.Collector.BatchSize
 	}
 	if source == SourceEnv && ManagerConfigConnectionDiffers(environmentCurrent, next) {
 		return Response{}, errors.New("connection setup is managed by environment variables")
+	}
+	if err := s.ValidateGlobalInterval(ctx, next.Collector.PollIntervalMS); err != nil {
+		return Response{}, err
 	}
 	if next.CPAConnection.CPABaseURL != "" || next.CPAConnection.ManagementKey != "" {
 		if next.CPAConnection.CPABaseURL == "" || next.CPAConnection.ManagementKey == "" {
@@ -196,7 +221,8 @@ func (s *Service) Update(ctx context.Context, submitted store.ManagerConfig) (Re
 		// Existing instance connections were verified when configured. Global
 		// control must not make an offline CPA block the other collectors.
 		bindingChanged := current.CPAConnection != next.CPAConnection
-		globalStop := s.control != nil && !ManagerCollectorEnabled(next) && !bindingChanged
+		intervalChanged := current.Collector.PollIntervalMS != next.Collector.PollIntervalMS
+		globalStop := s.control != nil && !ManagerCollectorEnabled(next) && !bindingChanged && !intervalChanged
 		if !monitoringControlOnly && !globalStop {
 			if err := cpa.ValidateManagementAPI(
 				ctx,
@@ -205,15 +231,12 @@ func (s *Service) Update(ctx context.Context, submitted store.ManagerConfig) (Re
 			); err != nil {
 				return Response{}, err
 			}
-			if ManagerCollectorEnabled(next) {
-				if err := cpa.ValidateCollectorConfig(
-					ctx,
-					next.CPAConnection.CPABaseURL,
-					next.CPAConnection.ManagementKey,
-					next.Collector.PollIntervalMS,
-				); err != nil {
+			if ManagerCollectorEnabled(next) || (s.control != nil && intervalChanged) {
+				if err := s.ValidateCollector(ctx, next); err != nil {
 					return Response{}, err
 				}
+			}
+			if ManagerCollectorEnabled(next) {
 				if err := cpa.SetUsageStatisticsEnabled(
 					ctx,
 					next.CPAConnection.CPABaseURL,
@@ -244,7 +267,7 @@ func (s *Service) Update(ctx context.Context, submitted store.ManagerConfig) (Re
 			return Response{}, err
 		}
 		return Response{
-			Config:                     PublicConfig(next),
+			Config:                     s.publicConfig(next),
 			Source:                     string(SourceDB),
 			RequestMonitoringAvailable: available,
 		}, nil
@@ -267,7 +290,7 @@ func (s *Service) Update(ctx context.Context, submitted store.ManagerConfig) (Re
 		}()
 	}
 	return Response{
-		Config:                     PublicConfig(next),
+		Config:                     s.publicConfig(next),
 		Source:                     string(SourceDB),
 		RequestMonitoringAvailable: available,
 	}, nil
@@ -370,12 +393,16 @@ func (s *Service) ResolveManagerConfigWithSource(ctx context.Context) (store.Man
 	if s.cfg.CPAUpstreamURL != "" && s.cfg.ManagementKey != "" {
 		cfg.CPAConnection.CPABaseURL = cpa.NormalizeBaseURL(s.cfg.CPAUpstreamURL)
 		cfg.CPAConnection.ManagementKey = s.cfg.ManagementKey
-		cfg.Collector.CollectorMode = CollectorMode(s.cfg.CollectorMode)
 		cfg.Collector.Queue = ValueOr(s.cfg.Queue, cfg.Collector.Queue)
 		cfg.Collector.PopSide = NormalizePopSide(s.cfg.PopSide, cfg.Collector.PopSide)
-		cfg.Collector.BatchSize = PositiveOrDefault(s.cfg.BatchSize, cfg.Collector.BatchSize, 100)
-		cfg.Collector.PollIntervalMS = PositiveOrDefault(int(s.cfg.PollInterval/time.Millisecond), cfg.Collector.PollIntervalMS, 500)
-		cfg.Collector.QueryLimit = PositiveOrDefault(s.cfg.QueryLimit, cfg.Collector.QueryLimit, 50000)
+		// In a cluster the environment still owns the binding. Its collector
+		// defaults seed the root until the administrator saves global settings.
+		if s.control == nil {
+			cfg.Collector.CollectorMode = CollectorMode(s.cfg.CollectorMode)
+			cfg.Collector.BatchSize = PositiveOrDefault(s.cfg.BatchSize, cfg.Collector.BatchSize, 100)
+			cfg.Collector.PollIntervalMS = PositiveOrDefault(int(s.cfg.PollInterval/time.Millisecond), cfg.Collector.PollIntervalMS, 500)
+			cfg.Collector.QueryLimit = PositiveOrDefault(s.cfg.QueryLimit, cfg.Collector.QueryLimit, 50000)
+		}
 		cfg.Collector.TLSSkipVerify = s.cfg.TLSSkipVerify
 		source = SourceEnv
 		found = true

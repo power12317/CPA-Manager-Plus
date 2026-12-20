@@ -178,10 +178,7 @@ func (r *instanceRuntime) ClearConnection(ctx context.Context) error {
 func (r *instanceRuntime) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if !clustercontroller.GuardConnectionUpdate(w, req, r.connection) {
-		return
-	}
-	r.handler.ServeHTTP(w, req)
+	r.handler.ServeHTTP(w, clustercontroller.WithConnectionGuard(req, r.connection))
 }
 
 func (r *instanceRuntime) Credentials(ctx context.Context) ([]map[string]any, error) {

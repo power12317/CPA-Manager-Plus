@@ -5,6 +5,7 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/http/middleware"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/http/response"
 	clustersvc "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cluster"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/proxy"
 	"io"
 	"net/http"
 	"strconv"
@@ -16,6 +17,12 @@ func (h *Handler) aggregate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := clustersvc.StripAggregatePath(r)
+	if proxy.IsNonCanonicalProxyNamespaceRequest(next) {
+		proxy.CloseUnreadRequestBody(w, r)
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
 	if clustersvc.RequiresInstance(next.URL.Path) {
 		response.Error(w, http.StatusConflict, clustersvc.ErrInstanceRequired)
 		return

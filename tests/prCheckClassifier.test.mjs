@@ -62,13 +62,6 @@ describe('PR check classifier', () => {
     });
   });
 
-  it('runs frontend checks for the legacy Pages redirect site', () => {
-    expect(classifyChangedFiles(['bin/pages-redirect/redirect.mjs'])).toEqual({
-      ...noChecks,
-      frontend: true,
-    });
-  });
-
   it('runs release validation for release content and its validators', () => {
     expect(classifyChangedFiles(['docs/release-notes/v1.2.3-zh.md'])).toEqual({
       ...noChecks,
@@ -92,8 +85,8 @@ describe('PR check classifier', () => {
 
   it('runs Node tests for every release automation script', () => {
     for (const filePath of [
-      'bin/release/send-telegram-release.sh',
-      'bin/release/verify-published-release.mjs',
+      'bin/release/check-web-icon-assets.mjs',
+      'bin/release/check-web-demo-isolation.mjs',
     ]) {
       expect(classifyChangedFiles([filePath])).toEqual({
         ...noChecks,
@@ -157,10 +150,11 @@ describe('PR check classifier', () => {
   it('runs all checks when the classifier or any workflow changes', () => {
     for (const filePath of [
       '.github/workflows/pr-check.yml',
-      '.github/workflows/release.yml',
+      '.github/workflows/docker-publish.yml',
+      '.github/workflows/security.yml',
+      '.github/workflows/issue-check.yml',
       'bin/ci/classify-pr-checks.mjs',
       'tests/prCheckClassifier.test.mjs',
-      'tests/pagesRedirect.test.mjs',
     ]) {
       expect(classifyChangedFiles([filePath])).toEqual({
         frontend: true,

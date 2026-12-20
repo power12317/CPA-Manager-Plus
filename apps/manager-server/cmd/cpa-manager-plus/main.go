@@ -338,7 +338,7 @@ func runServer() {
 	stopCodexInspectionWorker(codexInspectionWorker, 20*time.Second)
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
-	collectorWorker.Stop(context.Background())
+	collectorWorker.Stop(shutdownCtx)
 	if pprofServer != nil {
 		if err := pprofServer.Shutdown(shutdownCtx); err != nil {
 			log.Printf("shutdown pprof: %v", err)
@@ -346,6 +346,9 @@ func runServer() {
 	}
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
+	}
+	if err := manager.StopAndWait(shutdownCtx); err != nil {
+		log.Printf("shutdown collector: %v", err)
 	}
 	if err := clusterService.Close(shutdownCtx); err != nil {
 		log.Printf("shutdown instances: %v", err)

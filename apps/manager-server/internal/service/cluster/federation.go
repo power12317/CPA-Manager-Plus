@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	monitoringsvc "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/monitoring"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/proxy"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -258,8 +259,9 @@ func (s *Service) ScopedRequest(r *http.Request, body []byte, id string) (*http.
 	next := r.Clone(r.Context())
 	for _, item := range items {
 		if item.ID == id {
-			next.URL.Path = strings.ReplaceAll(next.URL.Path, "/"+displayPrefix(item), "/")
-			next.URL.RawPath = ""
+			if scoped := strings.ReplaceAll(next.URL.Path, "/"+displayPrefix(item), "/"); scoped != next.URL.Path {
+				next = proxy.WithScopedPath(next, scoped)
+			}
 		}
 	}
 	next.Header = r.Header.Clone()
@@ -271,8 +273,7 @@ func (s *Service) ScopedRequest(r *http.Request, body []byte, id string) (*http.
 				return nil, errors.New("candidate belongs to another instance")
 			}
 			parts[0] = strconv.FormatInt(encoded%eventStride, 10)
-			next.URL.Path = "/v0/management/account-action-candidates/" + strings.Join(parts, "/")
-			next.URL.RawPath = ""
+			next = proxy.WithScopedPath(next, "/v0/management/account-action-candidates/"+strings.Join(parts, "/"))
 		}
 	}
 	query := next.URL.Query()
@@ -541,8 +542,7 @@ func (s *Service) Federate(r *http.Request, body []byte) (FederatedResult, error
 				next = next.WithContext(monitoringsvc.WithFederatedPercentiles(ctx))
 			}
 			if next.URL.Path == "/v0/management/available-models" {
-				keysRequest := next.Clone(ctx)
-				keysRequest.URL.Path = "/v0/management/api-keys"
+				keysRequest := proxy.WithScopedPath(next, "/v0/management/api-keys")
 				keysResponse := &capturedResponse{header: make(http.Header)}
 				rt.ServeHTTP(keysResponse, keysRequest)
 				var keys map[string]any
@@ -551,7 +551,7 @@ func (s *Service) Federate(r *http.Request, body []byte) (FederatedResult, error
 				if len(values) == 0 {
 					values, _ = keys["apiKeys"].([]any)
 				}
-				next.URL.Path = "/v1/models"
+				next = proxy.WithScopedPath(next, "/v1/models")
 				next.Header.Del("Authorization")
 				if len(values) > 0 {
 					if key, ok := values[0].(string); ok {
@@ -660,8 +660,5 @@ func IsAggregatePath(path string) bool {
 }
 
 func StripAggregatePath(r *http.Request) *http.Request {
-	next := r.Clone(r.Context())
-	next.URL.Path = strings.TrimPrefix(r.URL.Path, "/api/aggregate")
-	next.URL.RawPath = ""
-	return next
+	return proxy.WithScopedPath(r, strings.TrimPrefix(r.URL.Path, "/api/aggregate"))
 }

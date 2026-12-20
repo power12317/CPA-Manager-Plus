@@ -11,7 +11,6 @@ import {
   validateInfo,
 } from '../bin/release/update-contract.mjs';
 import { generateReleaseInfo } from '../bin/release/generate-release-info.mjs';
-import { resolveAliases, verifyCandidate } from '../bin/release/publish-update-index.mjs';
 const corpus = JSON.parse(
   readFileSync(new URL('./fixtures/update-versions.json', import.meta.url), 'utf8')
 );
@@ -40,43 +39,26 @@ describe('update contract', () => {
     corpus.equal.forEach(([a, b]) => expect(compareVersions(a, b)).toBe(0));
     corpus.invalid.forEach((tag) => expect(() => parseVersion(tag)).toThrow());
   });
-  it('keeps stage and channel distinct and avoids backport alias regression', () => {
+  it('keeps stage and channel distinct when a version is withdrawn', () => {
     const infos = ['v2.0.0', 'v2.1.0-beta.1', 'v1.13.10'].map(makeInfo);
     expect(resolveChannels(infos)).toEqual({
       stable: { version: 'v2.0.0' },
       rc: { version: 'v2.0.0' },
       beta: { version: 'v2.1.0-beta.1' },
     });
-    expect(resolveAliases(infos, []).aliases).toEqual({
-      latest: 'v2.0.0',
-      preview: 'v2.1.0-beta.1',
-      '2.0': 'v2.0.0',
-      1.13: 'v1.13.10',
-    });
     expect(resolveChannels(infos, ['v2.1.0-beta.1']).beta.version).toBe('v2.0.0');
   });
-  it('fails closed on invalid identity, distribution and incomplete release', () => {
+  it('fails closed on invalid identity, distribution and missing release metadata', () => {
     const info = makeInfo('v2.0.0');
     expect(() =>
       validateInfo({ ...info, release: { ...info.release, stage: 'rc' } }, 'v2.0.0')
     ).toThrow();
-    expect(() =>
-      verifyCandidate(
-        {
-          tag_name: 'v2.0.0',
-          draft: false,
-          immutable: true,
-          published_at: 'now',
-          prerelease: false,
-          assets: [],
-        },
-        info,
-        'a'.repeat(40)
-      )
-    ).toThrow();
+    expect(() => validateInfo({ ...info, distribution: {} }, 'v2.0.0')).toThrow(
+      'Invalid distribution'
+    );
     expect(() => generateReleaseInfo('v2.0.0', 'a'.repeat(40), 'No metadata')).toThrow();
   });
-  it('generates recovery metadata from the explicit release SHA independently of the checkout', () => {
+  it('generates local metadata from the explicit release SHA independently of the checkout', () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'cpamp-release-info-'));
     try {
       const tag = 'v2.0.0',

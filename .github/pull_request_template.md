@@ -2,10 +2,8 @@
 
 <!-- What changed and why. Keep it short, 2-4 lines. -->
 
-> Community and 1.x maintenance PRs must target `dev`. Approved v2 implementation
-> PRs target `v2`. Repository automation retargets other pull requests to `dev`;
-> this can change the diff and make existing review comments outdated. `main`
-> accepts only a promotion PR whose source is this repository's `dev` branch.
+> Check that the base repository is `power12317/CPA-Manager-Plus`.
+> Merging into `main` publishes the fork's Docker image.
 
 ## Scope
 
@@ -73,14 +71,12 @@ Commands / evidence:
 ## Docs
 
 - [ ] README / README_CN updated for user-visible capabilities
-- [ ] Linked `cpamp-hq/docs` PR (1.x → `main`, v2 → `next`)
 - [ ] Release notes needed
 - [ ] Not needed — explanation included below
 
 Docs decision:
 
-Link the [`cpamp-hq/docs`](https://github.com/cpamp-hq/docs) PR (1.x → `main`,
-v2 → `next`) or state not needed.
+List any documentation changes in this fork or explain why none are needed.
 
 ## Related
 

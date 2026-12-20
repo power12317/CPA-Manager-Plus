@@ -82,7 +82,7 @@ func (s *Service) Stop(ctx context.Context) error {
 }
 
 func (s *Service) stopAndWait(ctx context.Context) error {
-	if err := s.manager.StopAndWait(ctx); err != nil {
+	if err := s.manager.PauseAndWait(ctx); err != nil {
 		return err
 	}
 	// A transport may publish its final startup status concurrently with the

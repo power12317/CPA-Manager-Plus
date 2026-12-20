@@ -48,7 +48,7 @@ func New(cfg config.Config, store *store.Store, collector *collector.Manager, au
 }
 
 func (s *Server) Handler() http.Handler {
-	return middleware.BasePath(s.appCtx.Config.BasePath, s.handler)
+	return middleware.NoIndex(middleware.BasePath(s.appCtx.Config.BasePath, s.handler))
 }
 
 func (s *Server) AppContext() *app.Context {

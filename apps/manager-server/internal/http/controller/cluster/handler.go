@@ -12,6 +12,7 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/http/response"
 	clustersvc "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cluster"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/dashboard"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/proxy"
 )
 
 type Handler struct {
@@ -42,16 +43,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				response.Error(w, 503, err)
 				return
 			}
-			next := r.Clone(r.Context())
-			next.URL.Path = "/" + parts[1]
-			next.URL.RawPath = ""
+			next := proxy.WithScopedPath(r, "/"+parts[1])
 			rt.ServeHTTP(w, next)
 			return
 		}
 		if len(parts) == 2 && (parts[1] == "management.html" || parts[1] == "usage-service/info") && r.Method == http.MethodGet {
-			next := r.Clone(r.Context())
-			next.URL.Path = "/" + parts[1]
-			next.URL.RawPath = ""
+			next := proxy.WithScopedPath(r, "/"+parts[1])
 			h.Next.ServeHTTP(w, next)
 			return
 		}
@@ -134,9 +131,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			response.Error(w, status, err)
 			return
 		}
-		next := r.Clone(r.Context())
-		next.URL.Path = "/" + parts[1]
-		next.URL.RawPath = ""
+		next := proxy.WithScopedPath(r, "/"+parts[1])
 		// CPA connections are changed through the registry so duplicate queue
 		// consumers cannot be introduced via a legacy setup endpoint.
 		if next.URL.Path == "/setup" {

@@ -34,8 +34,7 @@ const allChecks = (enabled) =>
 const triggersAllChecks = (filePath) =>
   startsWithPath(filePath, '.github/workflows') ||
   filePath === 'bin/ci/classify-pr-checks.mjs' ||
-  filePath === 'tests/prCheckClassifier.test.mjs' ||
-  filePath === 'tests/pagesRedirect.test.mjs';
+  filePath === 'tests/prCheckClassifier.test.mjs';
 
 const triggersFrontend = (filePath) =>
   startsWithPath(filePath, 'apps/web') ||
@@ -47,7 +46,6 @@ const triggersFrontend = (filePath) =>
   filePath === '.github/dependabot.yml' ||
   filePath === 'eslint.config.js' ||
   filePath === 'bin/install-cpamp.sh' ||
-  startsWithPath(filePath, 'bin/pages-redirect') ||
   startsWithPath(filePath, 'bin/release');
 
 const triggersManagerServer = (filePath) =>

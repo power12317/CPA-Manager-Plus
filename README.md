@@ -271,17 +271,10 @@ docker compose -f docker-compose.yml up -d --pull always
 
 - `npm run build` creates a single-file `apps/web/dist/index.html`.
 - `bin/release/package-native.sh` embeds the panel into native packages.
-- Create release notes through `release/<version> -> dev -> main`, then push a
-  strict `vX.Y.Z` or prerelease tag from the verified `main` promotion merge.
-- `npm run release:validate -- --tag <tag> --content-only` checks the three
-  required release files before a tag is created.
-- `.github/workflows/release.yml` offers a `workflow_dispatch` dry-run from
-  `main`; it validates and builds without publishing a GitHub Release,
-  container image, or Telegram message.
-- Release assets include `management.html`, native packages, and Docker images for `linux/amd64` and `linux/arm64`.
-- Release publishing is serialized and has no automatic commit-log fallback;
-  missing or mismatched notes fail closed. See [`docs/release.md`](docs/release.md)
-  for recovery and required repository protections.
+- A push to `main` or a manual run on `main` publishes the fork's image to
+  `ghcr.io/power12317/cpa-manager-plus` for Linux amd64 and arm64.
+- Git tags record the corresponding upstream version. Pushing a tag does not
+  publish an image. See [the fork release process](docs/release.md).
 
 ## Acknowledgements
 

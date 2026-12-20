@@ -1,11 +1,8 @@
 package cluster
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/http/response"
@@ -13,21 +10,22 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cpa"
 )
 
-// GuardConnectionUpdate routes connection edits through the registry's duplicate
-// consumer check; all other Manager settings use the existing update controller.
-func GuardConnectionUpdate(w http.ResponseWriter, r *http.Request, load func(context.Context) (model.ManagerCPAConnectionConfig, error)) bool {
+type connectionGuardKey struct{}
+type connectionLoader func(context.Context) (model.ManagerCPAConnectionConfig, error)
+
+// WithConnectionGuard marks an instance-scoped write. The Manager handler
+// authenticates and decodes the bounded request once before checking the binding.
+func WithConnectionGuard(r *http.Request, load connectionLoader) *http.Request {
 	if r.URL.Path != "/usage-service/config" || r.Method != http.MethodPut {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), connectionGuardKey{}, load))
+}
+
+func GuardConnectionUpdate(w http.ResponseWriter, r *http.Request, submitted model.ManagerConfig) bool {
+	load, ok := r.Context().Value(connectionGuardKey{}).(connectionLoader)
+	if !ok {
 		return true
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		response.Error(w, 400, err)
-		return false
-	}
-	var submitted model.ManagerConfig
-	if err := json.Unmarshal(body, &submitted); err != nil {
-		response.Error(w, 400, err)
-		return false
 	}
 	current, err := load(r.Context())
 	if err != nil {
@@ -38,6 +36,5 @@ func GuardConnectionUpdate(w http.ResponseWriter, r *http.Request, load func(con
 		response.Error(w, 409, errors.New("change CPA connection in the instance registry"))
 		return false
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	return true
 }

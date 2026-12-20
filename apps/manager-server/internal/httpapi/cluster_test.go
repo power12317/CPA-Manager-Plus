@@ -133,6 +133,12 @@ func TestClusterScopedProxyCredentialsEncryptionAndRestart(t *testing.T) {
 	payload, _ = json.Marshal(clustersvc.Input{Name: "B", BaseURL: b.URL, Enabled: true})
 	testutil.RequireStatus(t, request("PUT", "/api/instances/"+id, string(payload), "admin-secret"), 200)
 	path := "/api/instances/" + id
+	// A scoped save uses the normal config envelope and body limit. Binding
+	// changes must still go through registry validation after decoding.
+	testutil.RequireStatus(t, request("PUT", path+"/usage-service/config",
+		`{"config":{"cpaConnection":{"cpaBaseUrl":"`+a.URL+`"}}}`, "admin-secret"), http.StatusConflict)
+	testutil.RequireStatus(t, request("PUT", path+"/usage-service/config",
+		strings.Repeat(" ", 64<<10)+`{"config":{}}`, "admin-secret"), http.StatusRequestEntityTooLarge)
 	for _, check := range []struct{ path, node string }{{"/api/instances/default/v0/management/config", "A"}, {path + "/v0/management/config", "B"}, {path + "/v0/management/codex-auth-url", "B"}, {path + "/v0/management/get-auth-status?state=B", "B"}} {
 		response := request("GET", check.path, "", "admin-secret")
 		testutil.RequireStatus(t, response, 200)

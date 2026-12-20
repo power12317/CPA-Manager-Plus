@@ -16,21 +16,12 @@ const jobBlock = (jobName) => {
 };
 
 describe('release contributor workflow contract', () => {
-  it('gives Release Content only the read permissions needed to resolve PR authors', () => {
+  it('validates imported release records locally without a repository token', () => {
     const job = jobBlock('release-content');
-    expect(job).toContain('contents: read');
-    expect(job).toContain('pull-requests: read');
-    expect(job).not.toContain('contents: write');
-    expect(job).not.toContain('pull-requests: write');
-  });
-
-  it('validates external contributors only on the release PR into dev', () => {
-    const job = jobBlock('release-content');
-    expect(job).toContain('fetch-tags: true');
-    expect(job).toContain('PR_BASE_REF: ${{ github.event.pull_request.base.ref }}');
-    expect(job).toContain('[ "${PR_BASE_REF}" = "dev" ]');
-    expect(job).toContain('bin/release/validate-release-contributors.mjs');
-    expect(job).toContain('--source-sha "${PR_BASE_SHA}"');
-    expect(job).toContain("jq -r '.tags[]'");
+    expect(job).toContain('persist-credentials: false');
+    expect(job).toContain('release:validate -- --changed-content --null');
+    expect(job).not.toContain('pull-requests:');
+    expect(job).not.toContain('GITHUB_TOKEN');
+    expect(job).not.toContain('validate-release-contributors.mjs');
   });
 });

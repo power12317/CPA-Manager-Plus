@@ -47,7 +47,9 @@ describe('GitHub Actions workflow integrity', () => {
     expect(workflow).toContain('platforms: linux/amd64,linux/arm64');
     expect(existsSync(path.join(workflowDir, 'docker-codex-runtime.yml'))).toBe(false);
     expect(existsSync(path.join(workflowDir, 'docker-basispoints.yml'))).toBe(false);
-    const composeFiles = readdirSync(repoRoot).filter((file) => /^(?:docker-)?compose.*\.ya?ml$/.test(file));
+    const composeFiles = readdirSync(repoRoot).filter((file) =>
+      /^(?:docker-)?compose.*\.ya?ml$/.test(file)
+    );
     expect(composeFiles).toEqual(['docker-compose.yml']);
     const compose = readFileSync(path.join(repoRoot, 'docker-compose.yml'), 'utf8');
     expect(compose).toContain('image: ${CPAMP_IMAGE:-ghcr.io/power12317/cpa-manager-plus:latest}');
@@ -131,7 +133,14 @@ describe('GitHub Actions workflow integrity', () => {
 
   it('logs in and pushes only to the fork GHCR package, never from PR checks or tags', () => {
     const docker = workflows['docker-publish.yml'];
-    expect(docker.on).toEqual({ push: { branches: ['main'] }, workflow_dispatch: null });
+    expect(docker.on).toMatchObject({ push: { branches: ['main'] }, workflow_dispatch: null });
+    expect(docker.on.push.paths).toEqual([
+      'apps/manager-server/**',
+      'apps/web/**',
+      'package*.json',
+      'Dockerfile.manager-server',
+      '.dockerignore',
+    ]);
     const { publish } = docker.jobs;
     expect(publish.env.IMAGE).toBe('ghcr.io/power12317/cpa-manager-plus');
     const steps = Object.values(workflows).flatMap((workflow) =>
@@ -164,13 +173,12 @@ describe('GitHub Actions workflow integrity', () => {
     expect(prBuild.with.push).toBe(false);
   });
 
-  it('reruns pull request checks after edits', () => {
-    const workflow = readWorkflow('pr-check.yml');
-    const trigger = workflow.slice(0, workflow.indexOf('\npermissions:'));
-
-    expect(trigger).toContain('pull_request:');
-    expect(trigger).toContain('types:');
-    expect(trigger).toContain('- edited');
+  it('ignores PR text edits and does not duplicate the main image build', () => {
+    const workflow = workflows['pr-check.yml'];
+    expect(workflow.on.pull_request).toEqual({ branches: ['main'] });
+    expect(workflow.on.push.branches).toEqual(['main']);
+    expect(workflow.on.push['paths-ignore']).toContain('.github/**');
+    expect(workflow.jobs['docker-build'].if).toContain("github.event_name == 'pull_request'");
   });
 
   it('keeps the Demo build inside the stable required-check aggregate', () => {
@@ -186,23 +194,42 @@ describe('GitHub Actions workflow integrity', () => {
     expect(requiredJob).toContain('"Demo:${DEMO_RESULT}"');
   });
 
-  it('always calls the security workflow and waits for it in Required checks', () => {
+  it('gates affected dependency checks and keeps a manual full run', () => {
     const workflow = parse(readWorkflow('pr-check.yml'));
     const security = parse(readWorkflow('security.yml'));
 
     expect(workflow.jobs.security.uses).toBe('./.github/workflows/security.yml');
-    expect(workflow.jobs.security.if).toBeUndefined();
+    expect(workflow.jobs.security.needs).toBe('changes');
+    expect(workflow.jobs.security.if).toBe(
+      "needs.changes.outputs.npm == 'true' || needs.changes.outputs.go == 'true'"
+    );
+    for (const name of ['npm', 'go']) {
+      expect(workflow.jobs.security.with[name]).toContain(
+        `needs.changes.outputs.${name} == 'true'`
+      );
+      expect(security.jobs[name].if).toContain(`workflow_dispatch' || inputs.${name}`);
+    }
     expect(workflow.jobs.security['continue-on-error']).toBeUndefined();
     expect(workflow.jobs.required.needs).toContain('security');
-    expect(workflow.jobs.required.if).toBe('always()');
+    expect(workflow.jobs.required.if).toContain('always()');
     expect(security.on).toHaveProperty('workflow_call');
-    expect(security.on).toHaveProperty('schedule');
+    expect(security.on).not.toHaveProperty('schedule');
     expect(security.on).toHaveProperty('workflow_dispatch');
   });
 
-  it.each(['success', 'failure', 'cancelled', 'skipped', '', undefined])(
-    'only passes Required checks when Dependency Security succeeds (%s)',
-    (securityResult) => {
+  it.each([
+    ['true', 'false', 'success', true],
+    ['false', 'true', 'success', true],
+    ['true', 'true', 'failure', false],
+    ['false', 'true', 'cancelled', false],
+    ['true', 'false', 'skipped', false],
+    ['true', 'true', undefined, false],
+    ['false', 'false', 'skipped', true],
+    ['false', 'false', 'failure', false],
+    ['', 'false', 'skipped', false],
+  ])(
+    'verifies the expected dependency result for npm=%s go=%s result=%s',
+    (npm, go, securityResult, passes) => {
       const workflow = parse(readWorkflow('pr-check.yml'));
       const step = workflow.jobs.required.steps.find(
         (candidate) => candidate.name === 'Verify applicable checks'
@@ -211,13 +238,16 @@ describe('GitHub Actions workflow integrity', () => {
       const env = {
         ...process.env,
         ...Object.fromEntries(Object.keys(step.env).map((key) => [key, 'skipped'])),
+        CHANGES_RESULT: 'success',
+        CHECK_NPM: npm,
+        CHECK_GO: go,
       };
       if (securityResult === undefined) delete env.SECURITY_RESULT;
       else env.SECURITY_RESULT = securityResult;
 
       const result = spawnSync('bash', ['-c', step.run], { env, encoding: 'utf8' });
       expect(result.error).toBeUndefined();
-      if (securityResult === 'success') expect(result.status, result.stderr).toBe(0);
+      if (passes) expect(result.status, result.stderr).toBe(0);
       else expect(result.status).not.toBe(0);
     }
   );
@@ -252,9 +282,9 @@ describe('GitHub Actions workflow integrity', () => {
     expect(workflow).toContain('classify-pr-checks.mjs --null');
   });
 
-  it('keeps GitHub Actions dependency updates on the integration branch', () => {
+  it('targets the fork main branch for Actions dependency updates', () => {
     expect(dependabotConfig).toContain('package-ecosystem: github-actions');
-    expect(dependabotConfig).toContain('target-branch: dev');
+    expect(dependabotConfig).toContain('target-branch: main');
     expect(dependabotConfig).toContain('interval: weekly');
   });
 });

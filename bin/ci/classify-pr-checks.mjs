@@ -31,9 +31,11 @@ const startsWithPath = (filePath, directory) => filePath.startsWith(`${directory
 const allChecks = (enabled) =>
   Object.fromEntries(CHECK_NAMES.map((checkName) => [checkName, enabled]));
 
-const triggersAllChecks = (filePath) =>
+const isCheckInput = (filePath) =>
+  filePath === '.github/dependabot.yml' ||
   startsWithPath(filePath, '.github/workflows') ||
-  filePath === 'bin/ci/classify-pr-checks.mjs' ||
+  startsWithPath(filePath, 'bin/ci') ||
+  /^tests\/[^/]*Workflow[^/]*\.test\.mjs$/.test(filePath) ||
   filePath === 'tests/prCheckClassifier.test.mjs';
 
 const triggersFrontend = (filePath) =>
@@ -43,7 +45,6 @@ const triggersFrontend = (filePath) =>
   filePath === 'README_CN.md' ||
   filePath === 'package.json' ||
   filePath === 'package-lock.json' ||
-  filePath === '.github/dependabot.yml' ||
   filePath === 'eslint.config.js' ||
   filePath === 'bin/install-cpamp.sh' ||
   startsWithPath(filePath, 'bin/release');
@@ -79,11 +80,33 @@ const triggersReleaseContent = (filePath) =>
   filePath === 'bin/release/validate-release.mjs' ||
   filePath === 'bin/release/validate-release-contributors.mjs';
 
+// Keep dependency checks independent of workflow-only and documentation changes.
+export const dependencyScope = (changedFiles) => {
+  const files = normalizeChangedFiles(changedFiles);
+  const unknown = files.length === 0;
+  return {
+    npm:
+      unknown ||
+      files.some((file) =>
+        /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|\.npmrc)$/.test(file)
+      ),
+    go:
+      unknown ||
+      files.some(
+        (file) =>
+          file === 'go.work' ||
+          file === 'go.work.sum' ||
+          (startsWithPath(file, 'apps/manager-server') &&
+            (file.endsWith('.go') || /\/go\.(mod|sum)$/.test(file)))
+      ),
+  };
+};
+
 export const classifyChangedFiles = (changedFiles) => {
   const files = normalizeChangedFiles(changedFiles);
-  if (files.length === 0 || files.some(triggersAllChecks)) return allChecks(true);
+  if (files.length === 0) return allChecks(true);
 
-  const frontend = files.some(triggersFrontend);
+  const frontend = files.some((file) => !isCheckInput(file) && triggersFrontend(file));
   const managerServer = files.some(triggersManagerServer);
 
   return {
@@ -162,6 +185,11 @@ const runCli = () => {
   }
 
   const classification = classifyChangedFiles(changedFiles);
+  const checkContracts = normalizeChangedFiles(changedFiles).some(isCheckInput);
+  console.log(`contracts=${checkContracts && !classification.frontend}`);
+  for (const [name, enabled] of Object.entries(dependencyScope(changedFiles))) {
+    console.log(`${name}=${enabled}`);
+  }
   for (const checkName of CHECK_NAMES) {
     console.log(`${checkName}=${classification[checkName]}`);
   }

@@ -2,8 +2,13 @@ name: Dependency Security
 
 on:
   workflow_call:
-  schedule:
-    - cron: '23 3 * * 1'
+    inputs:
+      npm:
+        type: boolean
+        required: true
+      go:
+        type: boolean
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -11,6 +16,7 @@ permissions:
 
 jobs:
   npm:
+    if: github.repository == 'power12317/CPA-Manager-Plus' && (github.event_name == 'workflow_dispatch' || inputs.npm)
     name: npm dependency audit
     runs-on: ubuntu-latest
     steps:
@@ -26,6 +32,7 @@ jobs:
         run: npm audit --package-lock-only --ignore-scripts
 
   go:
+    if: github.repository == 'power12317/CPA-Manager-Plus' && (github.event_name == 'workflow_dispatch' || inputs.go)
     name: Go vulnerability scan (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
     strategy:

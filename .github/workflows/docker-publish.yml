@@ -3,6 +3,12 @@ name: Publish Docker image
 on:
   push:
     branches: [main]
+    paths:
+      - 'apps/manager-server/**'
+      - 'apps/web/**'
+      - 'package*.json'
+      - 'Dockerfile.manager-server'
+      - '.dockerignore'
   workflow_dispatch:
 
 permissions:

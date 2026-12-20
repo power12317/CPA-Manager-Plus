@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   classifyChangedFiles,
+  dependencyScope,
   findForbiddenUnicode,
   parseChangedFilesInput,
   scanChangedTextFiles,
@@ -21,6 +22,29 @@ const noChecks = {
 };
 
 describe('PR check classifier', () => {
+  it('schedules dependency checks only for affected inputs, including renamed files', () => {
+    expect(dependencyScope([])).toEqual({ npm: true, go: true });
+    expect(dependencyScope(['.github/workflows/pr-check.yml', 'apps/web/src/App.tsx'])).toEqual({
+      npm: false,
+      go: false,
+    });
+    for (const file of ['package-lock.json', 'apps/web/package.json', '.npmrc']) {
+      expect(dependencyScope([file])).toEqual({ npm: true, go: false });
+    }
+    for (const file of [
+      'go.work',
+      'apps/manager-server/go.mod',
+      'apps/manager-server/go.sum',
+      'apps/manager-server/cmd/main.go',
+    ]) {
+      expect(dependencyScope([file])).toEqual({ npm: false, go: true });
+    }
+    expect(dependencyScope(['package.json', 'apps/manager-server/go.mod'])).toEqual({
+      npm: true,
+      go: true,
+    });
+  });
+
   it('fails closed when no changed files are available', () => {
     expect(classifyChangedFiles([])).toEqual({
       frontend: true,
@@ -95,13 +119,6 @@ describe('PR check classifier', () => {
     }
   });
 
-  it('runs workflow integrity tests for Dependabot configuration changes', () => {
-    expect(classifyChangedFiles(['.github/dependabot.yml'])).toEqual({
-      ...noChecks,
-      frontend: true,
-    });
-  });
-
   it('runs Linux, Windows SQLite, and Docker checks for manager-server changes', () => {
     expect(
       classifyChangedFiles(['apps/manager-server/internal/repository/sqlite/database.go'])
@@ -147,8 +164,9 @@ describe('PR check classifier', () => {
     });
   });
 
-  it('runs all checks when the classifier or any workflow changes', () => {
+  it('tests CI contracts without running application checks on CI-only changes', () => {
     for (const filePath of [
+      '.github/dependabot.yml',
       '.github/workflows/pr-check.yml',
       '.github/workflows/docker-publish.yml',
       '.github/workflows/security.yml',
@@ -156,15 +174,14 @@ describe('PR check classifier', () => {
       'bin/ci/classify-pr-checks.mjs',
       'tests/prCheckClassifier.test.mjs',
     ]) {
-      expect(classifyChangedFiles([filePath])).toEqual({
-        frontend: true,
-        manager_server: true,
-        windows_sqlite: true,
-        native_control: true,
-        docker: true,
-        demo: true,
-        release_content: true,
+      expect(classifyChangedFiles([filePath])).toEqual(noChecks);
+      const scope = execFileSync(process.execPath, ['bin/ci/classify-pr-checks.mjs', '--null'], {
+        input: filePath + '\0',
+        encoding: 'utf8',
       });
+      expect(scope).toContain('contracts=true');
+      expect(scope).toContain('npm=false');
+      expect(scope).toContain('go=false');
     }
   });
 

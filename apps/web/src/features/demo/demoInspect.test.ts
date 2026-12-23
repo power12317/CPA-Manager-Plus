@@ -78,9 +78,13 @@ describe('Demo accounts quota & usage presentation regression', () => {
     const quotaState = getDemoQuotaStoreState();
     const rows = buildAccountRows(authFiles, quotaState);
 
-    expect(rows.length).toBe(23);
+    expect(rows.length).toBe(25);
+    for (const tier of [100, 200, 500]) {
+      const row = rows.find((item) => item.fileName === `codex-pro-${tier}-01.json`);
+      expect(row?.canonicalPlanType).toBe(`pro_${tier}`);
+    }
 
-    const proRow = rows.find((r) => r.fileName === 'codex-pro-20x-01.json');
+    const proRow = rows.find((r) => r.fileName === 'codex-pro-200-01.json');
     expect(proRow).toBeDefined();
     const proCodexQuota = Object.values(quotaState.codexQuota).find(
       (q) => q?.authFileName === proRow?.fileName
@@ -198,7 +202,7 @@ describe('Demo accounts quota & usage presentation regression', () => {
     };
 
     // Verify key representative accounts across all supported providers
-    checkProviderPresentation('codex', 'codex-pro-20x-01.json');
+    checkProviderPresentation('codex', 'codex-pro-200-01.json');
     checkProviderPresentation('codex', 'codex-email-user.json');
     checkProviderPresentation('claude', 'claude-team-01.json');
     checkProviderPresentation('antigravity', 'antigravity-builder.json');
@@ -216,7 +220,7 @@ describe('Demo accounts quota & usage presentation regression', () => {
     expect(teamQuota?.rateLimitResetCreditsAvailableCount).toBe(2);
     expect(teamQuota?.rateLimitResetCredits).toHaveLength(2);
 
-    const proQuota = findQuota('codex-pro-20x-01.json');
+    const proQuota = findQuota('codex-pro-200-01.json');
     expect(proQuota).toBeDefined();
     expect(proQuota?.rateLimitResetCreditsAvailableCount).toBe(3);
     expect(proQuota?.rateLimitResetCredits).toHaveLength(3);
@@ -241,7 +245,7 @@ describe('Demo accounts quota & usage presentation regression', () => {
       const authFiles = getDemoAuthFiles().files;
       const rows = buildAccountRows(authFiles, quotaState);
 
-      const proRow = rows.find((r) => r.fileName === 'codex-pro-20x-01.json')!;
+      const proRow = rows.find((r) => r.fileName === 'codex-pro-200-01.json')!;
       const proQuota = Object.values(quotaState.codexQuota).find(
         (q) => q?.authFileName === proRow.fileName
       );

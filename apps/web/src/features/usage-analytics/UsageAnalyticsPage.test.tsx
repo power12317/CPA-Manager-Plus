@@ -620,7 +620,7 @@ describe('UsageAnalyticsPage', () => {
     const renderer = renderPage();
     const text = getText(renderer.root);
 
-    expect(text).toContain('Pro 20x');
+    expect(text).toContain('Pro 200');
     expect(text).not.toContain('self_serve_business_prolite');
   });
 

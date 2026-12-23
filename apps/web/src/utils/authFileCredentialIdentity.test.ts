@@ -144,7 +144,7 @@ describe('credentialIdentity', () => {
       readAuthFileStatusCodexMember({
         name: 'codex.json',
         provider: 'codex',
-        accountSnapshot: 'Pro 20x Workspace',
+        accountSnapshot: 'Pro 200 Workspace',
         account: 'Alice',
         email: ' Alice@Example.com ',
       } as AuthFileItem)
@@ -156,7 +156,7 @@ describe('credentialIdentity', () => {
       resolveCredentialIdentity({
         name: 'codex.json',
         provider: 'codex',
-        accountSnapshot: 'Pro 20x Workspace',
+        accountSnapshot: 'Pro 200 Workspace',
         account_id: 'workspace-1',
         auth_index: 'auth-1',
       })
@@ -170,7 +170,7 @@ describe('credentialIdentity', () => {
       readAuthFileStatusCodexMemberInvalid({
         name: 'codex.json',
         provider: 'codex',
-        account_snapshot: 'Pro 20x Workspace',
+        account_snapshot: 'Pro 200 Workspace',
       } as AuthFileItem)
     ).toBe(false);
   });

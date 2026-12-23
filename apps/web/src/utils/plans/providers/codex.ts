@@ -15,17 +15,29 @@ const descriptor = (
   ...(fullDefault ? { fullDefault } : {}),
 });
 
+const pro100 = descriptor('pro_100', 'plans.codex.pro_100', 'Pro 100');
+const pro200 = descriptor('pro_200', 'plans.codex.pro_200', 'Pro 200');
+const pro500 = descriptor('pro_500', 'plans.codex.pro_500', 'Pro 500');
+
 /** Codex raw plan aliases mapped to one stable internal plan identity. */
 export const CODEX_PLAN_DESCRIPTORS: Readonly<Record<string, PlanResolverDescriptor>> = {
   free: descriptor('free', 'plans.codex.free', 'Free'),
   go: descriptor('go', 'plans.codex.go', 'Go'),
   plus: descriptor('plus', 'plans.codex.plus', 'Plus'),
-  prolite: descriptor('pro_5x', 'plans.codex.pro_5x', 'Pro 5x'),
-  'pro-lite': descriptor('pro_5x', 'plans.codex.pro_5x', 'Pro 5x'),
-  pro_lite: descriptor('pro_5x', 'plans.codex.pro_5x', 'Pro 5x'),
-  pro_5x: descriptor('pro_5x', 'plans.codex.pro_5x', 'Pro 5x'),
-  pro: descriptor('pro_20x', 'plans.codex.pro_20x', 'Pro 20x'),
-  pro_20x: descriptor('pro_20x', 'plans.codex.pro_20x', 'Pro 20x'),
+  prolite: pro100,
+  'pro-lite': pro100,
+  pro_lite: pro100,
+  pro_5x: pro100,
+  'pro-5x': pro100,
+  pro_100: pro100,
+  pro: pro200,
+  pro_20x: pro200,
+  'pro-20x': pro200,
+  pro_200: pro200,
+  promax: pro500,
+  'pro-max': pro500,
+  pro_max: pro500,
+  pro_500: pro500,
   team: descriptor('team', 'plans.codex.team', 'Team'),
   self_serve_business_prolite: descriptor(
     'business_premium_5x',

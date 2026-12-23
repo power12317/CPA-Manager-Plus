@@ -318,7 +318,7 @@ describe('credential health inspection demo fixtures', () => {
 
   it('returns Codex quota, recovery, and expired-auth responses by credential', () => {
     const pro = getDemoApiCallResult({
-      authIndex: 'codex-pro-20x-01',
+      authIndex: 'codex-pro-200-01',
       url: 'https://chatgpt.com/backend-api/wham/usage',
     });
     const recovered = getDemoApiCallResult({
@@ -790,7 +790,7 @@ describe('credential health inspection demo fixtures', () => {
       statusCode: 401,
       errorKind: 'http_status',
     });
-    expect(byAuthIndex.get('codex-pro-20x-01')).toMatchObject({
+    expect(byAuthIndex.get('codex-pro-200-01')).toMatchObject({
       action: 'disable',
       statusCode: 200,
       usedPercent: 96,

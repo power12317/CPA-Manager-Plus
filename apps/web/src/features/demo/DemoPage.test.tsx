@@ -310,7 +310,7 @@ describe('DemoPage', () => {
     );
 
     expect(authFiles.total).toBe(authFiles.files.length);
-    expect(authFiles.files.length).toBe(23);
+    expect(authFiles.files.length).toBe(25);
     expect(authFiles.files.every((file) => typeof file.id === 'string' && file.id.length > 0)).toBe(
       true
     );
@@ -396,7 +396,9 @@ describe('DemoPage', () => {
         'codex-email-user.json',
         'codex-expired-oauth-03.json',
         'codex-fallback-02.json',
-        'codex-pro-20x-01.json',
+        'codex-pro-100-01.json',
+        'codex-pro-200-01.json',
+        'codex-pro-500-01.json',
         'codex-team-01.json',
         'codex-upgrade-demo.json',
         'kimi-coding.json',

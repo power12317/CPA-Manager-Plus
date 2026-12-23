@@ -863,8 +863,14 @@ const initialRawConfig: Record<string, unknown> = {
   codex: { basispoints: { enabled: false } },
 };
 
+const demoCodexProPlans = [
+  { tier: 100, plan: 'prolite', days: 14, resultId: 511, primary: 32, weekly: 18 },
+  { tier: 200, plan: 'pro', days: 2, resultId: 503, primary: 84, weekly: 96 },
+  { tier: 500, plan: 'promax', days: 28, resultId: 512, primary: 47, weekly: 25 },
+] as const;
+
 const demoAuthFiles: AuthFilesResponse = {
-  total: 23,
+  total: 22 + demoCodexProPlans.length,
   files: [
     {
       id: 'codex-upgrade-demo-runtime',
@@ -939,31 +945,28 @@ const demoAuthFiles: AuthFilesResponse = {
       failed: 6,
       recent_requests: demoRecentRequests(8, { failureEvery: 15, surgeEvery: 7 }),
     },
-    {
-      id: 'codex-pro-20x-01.json',
-      name: 'codex-pro-20x-01.json',
+    ...demoCodexProPlans.map(({ tier, plan, days }): AuthFileItem => ({
+      id: `codex-pro-${tier}-01.json`,
+      name: `codex-pro-${tier}-01.json`,
       type: 'codex',
       provider: 'codex',
-      authIndex: 'codex-pro-20x-01',
+      authIndex: `codex-pro-${tier}-01`,
       disabled: false,
       status: 'healthy',
-      size: 4960,
       modified: now() - hour,
-      account: 'Pro 20x Workspace',
-      label: 'Codex Pro 20x',
-      account_snapshot: 'Pro 20x Workspace',
-      account_id: 'acct_codex_pro_20x',
+      account: `Pro ${tier} Workspace`,
+      label: `Codex Pro ${tier}`,
+      account_id: `acct_codex_pro_${tier}`,
+      id_token: { plan_type: plan, chatgpt_subscription_active_until: demoResetIso(days * day) },
+      plan_type: plan,
+      account_snapshot: `Pro ${tier} Workspace`,
+      size: 4960,
       priority: 84,
-      note: '高并发推理池 · 临期需续费',
-      id_token: {
-        plan_type: 'pro',
-        chatgpt_subscription_active_until: demoResetIso(2 * day),
-      },
-      plan_type: 'pro',
+      note: tier === 200 ? '高并发推理池 · 临期需续费' : undefined,
       success: 1260,
       failed: 8,
       recent_requests: demoRecentRequests(10, { failureEvery: 19, surgeEvery: 6 }),
-    },
+    })),
     {
       id: 'codex-fallback-02.json',
       name: 'codex-fallback-02.json',
@@ -1591,7 +1594,11 @@ const demoApiAliases: ApiKeyAlias[] = [
   { apiKeyHash: 'hash_xai_ops', alias: 'xAI Ops', updatedAtMs: now() - 11 * hour },
   { apiKeyHash: 'hash_xai_email_user', alias: 'xAI Email User', updatedAtMs: now() - 9 * hour },
   { apiKeyHash: 'hash_codex_email_user', alias: 'Codex Email User', updatedAtMs: now() - 8 * hour },
-  { apiKeyHash: 'hash_codex_pro_20x', alias: 'Codex Pro 20x', updatedAtMs: now() - 7 * hour },
+  ...demoCodexProPlans.map(({ tier }) => ({
+    apiKeyHash: `hash_codex_pro_${tier}`,
+    alias: `Codex Pro ${tier}`,
+    updatedAtMs: now() - 7 * hour,
+  })),
   { apiKeyHash: 'hash_kuai_key_1', alias: 'kuaileshifu #1', updatedAtMs: now() - 6 * hour },
   { apiKeyHash: 'hash_kuai_key_2', alias: 'kuaileshifu #2', updatedAtMs: now() - 5 * hour },
   { apiKeyHash: 'hash_anyrouter_top', alias: 'anyrouter.top #1', updatedAtMs: now() - 4 * hour },
@@ -2290,14 +2297,14 @@ const buildMonitoringAnalytics = (
         buildNestedModelRow('gpt-4.1', 300, 4, 320_000, 10.6, analyticsNow - 22 * minute),
       ],
     },
-    {
-      id: 'acct_codex_pro_20x',
-      account_snapshot: 'Pro 20x Workspace',
-      auth_label_snapshot: 'Codex Pro 20x',
+    ...demoCodexProPlans.map(({ tier }) => ({
+      id: `acct_codex_pro_${tier}`,
+      account_snapshot: `Pro ${tier} Workspace`,
+      auth_label_snapshot: `Codex Pro ${tier}`,
       auth_provider_snapshot: 'codex',
-      auth_indices: ['codex-pro-20x-01'],
+      auth_indices: [`codex-pro-${tier}-01`],
       sources: ['team'],
-      source_hashes: ['src_codex_pro_20x'],
+      source_hashes: [`src_codex_pro_${tier}`],
       calls: 1260,
       failure_calls: 8,
       total_tokens: 1_040_000,
@@ -2308,7 +2315,7 @@ const buildMonitoringAnalytics = (
         buildNestedModelRow('gpt-4.1-mini', 800, 5, 660_000, 11.2, analyticsNow - 6 * minute),
         buildNestedModelRow('gpt-4.1', 460, 3, 380_000, 11.2, analyticsNow - 18 * minute),
       ],
-    },
+    })),
     {
       // Multi-key OpenAI-compatible key #1 → primary "kuaileshifu #1".
       id: 'acct_kuaileshifu_key_1',
@@ -2785,14 +2792,14 @@ const buildMonitoringAnalytics = (
       last_seen_ms: analyticsNow - 9 * minute,
       models: getAccountModels('acct_codex_email_user'),
     },
-    {
-      id: 'codex-pro-20x-01',
-      auth_file_snapshot: 'codex-pro-20x-01.json',
-      auth_index: 'codex-pro-20x-01',
+    ...demoCodexProPlans.map(({ tier }) => ({
+      id: `codex-pro-${tier}-01`,
+      auth_file_snapshot: `codex-pro-${tier}-01.json`,
+      auth_index: `codex-pro-${tier}-01`,
       source: 'team',
-      source_hash: 'src_codex_pro_20x',
-      account_snapshot: 'Pro 20x Workspace',
-      auth_label_snapshot: 'Codex Pro 20x',
+      source_hash: `src_codex_pro_${tier}`,
+      account_snapshot: `Pro ${tier} Workspace`,
+      auth_label_snapshot: `Codex Pro ${tier}`,
       auth_provider_snapshot: 'codex',
       calls: 1260,
       failure_calls: 8,
@@ -2800,8 +2807,8 @@ const buildMonitoringAnalytics = (
       cost: 22.4,
       average_latency_ms: 1110,
       last_seen_ms: analyticsNow - 6 * minute,
-      models: getAccountModels('acct_codex_pro_20x'),
-    },
+      models: getAccountModels(`acct_codex_pro_${tier}`),
+    })),
     {
       id: 'kuai-auth-1',
       auth_file_snapshot: 'kuai-auth-1.json',
@@ -3370,23 +3377,23 @@ const buildMonitoringAnalytics = (
       last_seen_ms: analyticsNow - 9 * minute,
       models: getAccountModels('acct_codex_email_user'),
     },
-    {
-      id: 'hash_codex_pro_20x',
-      api_key_hash: 'hash_codex_pro_20x',
-      account_snapshot: 'Pro 20x Workspace',
-      auth_label_snapshot: 'Codex Pro 20x',
+    ...demoCodexProPlans.map(({ tier }) => ({
+      id: `hash_codex_pro_${tier}`,
+      api_key_hash: `hash_codex_pro_${tier}`,
+      account_snapshot: `Pro ${tier} Workspace`,
+      auth_label_snapshot: `Codex Pro ${tier}`,
       auth_provider_snapshot: 'codex',
-      auth_indices: ['codex-pro-20x-01'],
+      auth_indices: [`codex-pro-${tier}-01`],
       sources: ['team'],
-      source_hashes: ['src_codex_pro_20x'],
+      source_hashes: [`src_codex_pro_${tier}`],
       calls: 1260,
       failure_calls: 8,
       total_tokens: 1_040_000,
       cost: 22.4,
       average_latency_ms: 1110,
       last_seen_ms: analyticsNow - 6 * minute,
-      models: getAccountModels('acct_codex_pro_20x'),
-    },
+      models: getAccountModels(`acct_codex_pro_${tier}`),
+    })),
     {
       id: 'hash_kuai_key_1',
       api_key_hash: 'hash_kuai_key_1',
@@ -4072,19 +4079,19 @@ const buildMonitoringAnalytics = (
       endpoint: '/v1/chat/completions',
       executor: 'team',
     },
-    {
+    ...demoCodexProPlans.map(({ tier }) => ({
       model: 'gpt-4.1',
-      apiKeyHash: 'hash_codex_pro_20x',
-      authIndex: 'codex-pro-20x-01',
-      authFile: 'codex-pro-20x-01.json',
-      account: 'Pro 20x Workspace',
-      label: 'Codex Pro 20x',
+      apiKeyHash: `hash_codex_pro_${tier}`,
+      authIndex: `codex-pro-${tier}-01`,
+      authFile: `codex-pro-${tier}-01.json`,
+      account: `Pro ${tier} Workspace`,
+      label: `Codex Pro ${tier}`,
       provider: 'codex',
       source: 'team',
-      sourceHash: 'src_codex_pro_20x',
+      sourceHash: `src_codex_pro_${tier}`,
       endpoint: '/v1/responses',
       executor: 'team',
-    },
+    })),
     {
       model: 'gpt-4.1-mini',
       apiKeyHash: 'hash_kuai_key_1',
@@ -5013,37 +5020,39 @@ const buildDemoInspectionResults = (baseNow: number): CodexInspectionResult[] =>
     errorDetail: 'Provided authentication token is expired',
     createdAtMs: baseNow - 41 * minute,
   },
-  {
-    id: 503,
+  ...demoCodexProPlans.map(({ tier, plan, resultId, primary, weekly }): CodexInspectionResult => ({
+    id: resultId,
     runId: 1001,
-    accountKey: 'codex-pro-20x-01',
-    fileName: 'codex-pro-20x-01.json',
-    displayAccount: 'Pro 20x Workspace',
-    authIndex: 'codex-pro-20x-01',
-    accountId: 'acct_codex_pro_20x',
+    accountKey: `codex-pro-${tier}-01`,
+    fileName: `codex-pro-${tier}-01.json`,
+    displayAccount: `Pro ${tier} Workspace`,
+    authIndex: `codex-pro-${tier}-01`,
+    accountId: `acct_codex_pro_${tier}`,
     provider: 'codex',
     disabled: false,
     status: 'healthy',
     state: '',
-    action: 'disable',
-    actionReason: 'monitoring.codex_inspection_reason_quota_threshold',
-    actionStatus: 'pending',
+    action: weekly >= 90 ? 'disable' : 'keep',
+    actionReason: weekly >= 90
+      ? 'monitoring.codex_inspection_reason_quota_threshold'
+      : 'monitoring.codex_inspection_reason_healthy',
+    actionStatus: weekly >= 90 ? 'pending' : 'none',
     statusCode: 200,
-    usedPercent: 96,
-    isQuota: true,
-    planType: 'pro',
+    usedPercent: weekly,
+    isQuota: weekly >= 90,
+    planType: plan,
     quotaWindows: [
       {
         id: 'five-hour',
         labelKey: 'codex_quota.primary_window',
-        usedPercent: 84,
+        usedPercent: primary,
         resetLabel: '1h 42m',
         limitWindowSeconds: 18000,
       },
       {
         id: 'weekly',
         labelKey: 'codex_quota.secondary_window',
-        usedPercent: 96,
+        usedPercent: weekly,
         resetLabel: '2d 7h',
         limitWindowSeconds: 604800,
       },
@@ -5056,7 +5065,7 @@ const buildDemoInspectionResults = (baseNow: number): CodexInspectionResult[] =>
       },
     ],
     createdAtMs: baseNow - 40 * minute,
-  },
+  })),
   {
     id: 504,
     runId: 1001,
@@ -6287,12 +6296,48 @@ const getDemoQuotaStoreStateByFileName = (
         },
       ],
     },
-    'codex-pro-20x-01.json': {
+    ...Object.fromEntries(
+      demoCodexProPlans
+        .filter(({ tier }) => tier !== 200)
+        .map(({ tier, plan, days, primary, weekly }) => {
+          const authIndex = `codex-pro-${tier}-01`;
+          const authFileName = `${authIndex}.json`;
+          return [
+            authFileName,
+            {
+              status: 'success',
+              planType: plan,
+              authFileKey: `${authFileName}::${authIndex}`,
+              authFileName,
+              authIndex,
+              fetchedAtMs: baseNow - 4 * minute,
+              subscriptionActiveUntil: demoResetIso(days * day, baseNow),
+              windows: [
+                {
+                  id: 'five-hour',
+                  label: '5 小时限额',
+                  usedPercent: primary,
+                  ...demoQuotaReset(6120 * 1000, baseNow),
+                  limitWindowSeconds: 18_000,
+                },
+                {
+                  id: 'weekly',
+                  label: '周限额',
+                  usedPercent: weekly,
+                  ...demoQuotaReset(198000 * 1000, baseNow),
+                  limitWindowSeconds: 604_800,
+                },
+              ],
+            },
+          ];
+        })
+    ),
+    'codex-pro-200-01.json': {
       status: 'success',
       planType: 'pro',
-      authFileKey: 'codex-pro-20x-01.json::codex-pro-20x-01',
-      authFileName: 'codex-pro-20x-01.json',
-      authIndex: 'codex-pro-20x-01',
+      authFileKey: 'codex-pro-200-01.json::codex-pro-200-01',
+      authFileName: 'codex-pro-200-01.json',
+      authIndex: 'codex-pro-200-01',
       fetchedAtMs: baseNow - 4 * minute,
       resetCreditsEvidenceAtMs: baseNow - 4 * minute,
       subscriptionActiveUntil: demoResetIso(2 * day, baseNow),
@@ -7427,7 +7472,8 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
   const authIndex = String(payload.authIndex || '');
   const isCodexUpgrade = authIndex === 'codex-upgrade-demo-01';
   const isCodexTeamZeroBudget = authIndex === 'codex-team-01';
-  const isCodexPro20x = authIndex === 'codex-pro-20x-01';
+  const proPlan = demoCodexProPlans.find(({ tier }) => authIndex === `codex-pro-${tier}-01`);
+  const isCodexPro = Boolean(proPlan);
   const isCodexRecovered = authIndex === 'codex-fallback-02';
   const isCodexExpired = authIndex === 'codex-email-user-01';
   const isXaiSpendingLimited = authIndex === 'xai-email-user-01';
@@ -7460,7 +7506,7 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
         },
       };
     } else {
-      const shouldUseMatchedAuthFile = isCodexUpgrade || isCodexPro20x || isCodexRecovered;
+      const shouldUseMatchedAuthFile = isCodexUpgrade || isCodexPro || isCodexRecovered;
       const matchedAuthFile = shouldUseMatchedAuthFile
         ? getDemoAuthFiles().files.find(
             (file) => String(file.authIndex ?? file['auth_index'] ?? '') === authIndex
@@ -7485,57 +7531,57 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
           Number.isFinite(rawSubscriptionActiveUntil))
           ? rawSubscriptionActiveUntil
           : null;
-      const primaryUsedPercent = isCodexPro20x
-        ? 84
+      const primaryUsedPercent = proPlan
+        ? proPlan.primary
         : isCodexRecovered
           ? 24
           : isCodexTeamZeroBudget
             ? 55
             : 63;
-      const secondaryUsedPercent = isCodexPro20x
-        ? 96
+      const secondaryUsedPercent = proPlan
+        ? proPlan.weekly
         : isCodexRecovered
           ? 18
           : isCodexTeamZeroBudget
             ? 9
             : 42;
-      const accountId = isCodexPro20x
-        ? 'acct_codex_pro_20x'
+      const accountId = proPlan
+        ? `acct_codex_pro_${proPlan.tier}`
         : isCodexRecovered
           ? 'acct_codex_auto'
           : isCodexUpgrade
             ? 'acct_codex_upgrade_demo'
             : 'acct_codex_team';
-      const email = isCodexPro20x
-        ? 'pro20x@example.com'
+      const email = proPlan
+        ? `pro${proPlan.tier}@example.com`
         : isCodexRecovered
           ? 'automation@example.com'
           : isCodexUpgrade
             ? 'upgrade@example.com'
             : 'platform@example.com';
       body = {
-        user_id: isCodexPro20x ? 'demo-pro-user' : 'demo-user',
+        user_id: proPlan ? `demo-pro-${proPlan.tier}-user` : 'demo-user',
         account_id: accountId,
         email,
-        plan_type: matchedPlanType ?? (isCodexPro20x ? 'pro' : isCodexUpgrade ? 'free' : 'team'),
+        plan_type: matchedPlanType ?? proPlan?.plan ?? (isCodexUpgrade ? 'free' : 'team'),
         rate_limit: {
           allowed: true,
           limit_reached: false,
           primary_window: {
             used_percent: primaryUsedPercent,
             limit_window_seconds: 18000,
-            reset_after_seconds: isCodexPro20x ? 6120 : isCodexRecovered ? 12960 : 8280,
+            reset_after_seconds: isCodexPro ? 6120 : isCodexRecovered ? 12960 : 8280,
           },
           secondary_window: {
             used_percent: secondaryUsedPercent,
             limit_window_seconds: 604800,
-            reset_after_seconds: isCodexPro20x ? 198000 : 246000,
+            reset_after_seconds: isCodexPro ? 198000 : 246000,
           },
         },
         code_review_rate_limit: {
           allowed: true,
           primary_window: {
-            used_percent: isCodexPro20x ? 29 : 38,
+            used_percent: isCodexPro ? 29 : 38,
             limit_window_seconds: 18000,
             reset_after_seconds: 7200,
           },
@@ -7543,7 +7589,7 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
         credits: {
           has_credits: isCodexTeamZeroBudget ? false : true,
           unlimited: false,
-          balance: isCodexTeamZeroBudget ? null : isCodexPro20x ? 42.6 : 18.4,
+          balance: isCodexTeamZeroBudget ? null : isCodexPro ? 42.6 : 18.4,
           overage_limit_reached: false,
         },
         spend_control: isCodexTeamZeroBudget
@@ -7567,7 +7613,7 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
             },
         rate_limit_reached_type: null,
         rate_limit_reset_credits: {
-          available_count: isCodexPro20x ? 3 : isCodexRecovered ? 1 : 2,
+          available_count: isCodexPro ? 3 : isCodexRecovered ? 1 : 2,
         },
         subscription_active_until: matchedAuthFile
           ? matchedSubscriptionActiveUntil
@@ -7608,8 +7654,8 @@ export const getDemoApiCallResult = (payload: DemoApiCallPayload = {}) => {
     }
   } else if (requestUrl.includes('/rate-limit-reset-credits')) {
     body = {
-      available_count: isCodexPro20x ? 3 : isCodexRecovered ? 1 : 2,
-      credits: isCodexPro20x
+      available_count: isCodexPro ? 3 : isCodexRecovered ? 1 : 2,
+      credits: isCodexPro
         ? [
             {
               id: 'demo-pro-credit-1',

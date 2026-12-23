@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import enResource from '@/i18n/locales/en.json';
 import zhCnResource from '@/i18n/locales/zh-CN.json';
+import zhTwResource from '@/i18n/locales/zh-TW.json';
+import ruResource from '@/i18n/locales/ru.json';
 import {
   getCanonicalPlanFilterLabel,
   getCanonicalPlanType,
@@ -46,14 +48,31 @@ const resolveResourceKey = (key: string): string => {
 const strictT = ((key: string) => resolveResourceKey(key)) as TFunction;
 
 describe('Plan Presentation', () => {
+  it.each([enResource, zhCnResource, zhTwResource, ruResource])(
+    'uses the three Codex Pro labels in locale %#',
+    (resource) => {
+      expect(resource.plans.codex).toMatchObject({
+        pro_100: 'Pro 100',
+        pro_200: 'Pro 200',
+        pro_500: 'Pro 500',
+      });
+    }
+  );
+
   it.each([
     ['free', 'free', 'Free', 'Free'],
     ['go', 'go', 'Go', 'Go'],
     ['plus', 'plus', 'Plus', 'Plus'],
-    ['prolite', 'pro_5x', 'Pro 5x', 'Pro 5x'],
-    ['pro-lite', 'pro_5x', 'Pro 5x', 'Pro 5x'],
-    ['pro_lite', 'pro_5x', 'Pro 5x', 'Pro 5x'],
-    ['pro', 'pro_20x', 'Pro 20x', 'Pro 20x'],
+    ['prolite', 'pro_100', 'Pro 100', 'Pro 100'],
+    ['pro-lite', 'pro_100', 'Pro 100', 'Pro 100'],
+    ['pro_lite', 'pro_100', 'Pro 100', 'Pro 100'],
+    ['pro_5x', 'pro_100', 'Pro 100', 'Pro 100'],
+    ['pro', 'pro_200', 'Pro 200', 'Pro 200'],
+    ['pro_20x', 'pro_200', 'Pro 200', 'Pro 200'],
+    ['promax', 'pro_500', 'Pro 500', 'Pro 500'],
+    ['pro_max', 'pro_500', 'Pro 500', 'Pro 500'],
+    ['pro-max', 'pro_500', 'Pro 500', 'Pro 500'],
+    ['ProMax', 'pro_500', 'Pro 500', 'Pro 500'],
     ['self_serve_business_prolite', 'business_premium_5x', 'Business 5x', 'Business Premium 5x'],
     [
       'self_serve_business_usage_based',
@@ -135,7 +154,7 @@ describe('Plan Presentation', () => {
   });
 
   it('uses canonical values for filtering and display mode selection', () => {
-    expect(getCanonicalPlanType('codex', 'pro-lite')).toBe('pro_5x');
+    expect(getCanonicalPlanType('codex', 'pro-lite')).toBe('pro_100');
     const presentation = getPlanPresentation({
       provider: 'codex',
       planType: 'self_serve_business_prolite',
@@ -183,9 +202,9 @@ describe('Plan Presentation', () => {
       })
     ).toMatchObject({
       rawPlanType: 'PRO',
-      canonicalPlanType: 'pro_20x',
-      shortLabel: 'Pro 20x',
-      fullLabel: 'Pro 20x',
+      canonicalPlanType: 'pro_200',
+      shortLabel: 'Pro 200',
+      fullLabel: 'Pro 200',
       known: true,
     });
   });

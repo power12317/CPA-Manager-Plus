@@ -14,7 +14,7 @@ import {
   type SiwcSession,
 } from '@/services/api/siwc';
 import { copyToClipboard } from '@/utils/clipboard';
-import { createSiwcStart, isSiwcCallbackValid } from './bindingModel';
+import { createSiwcStart, siwcCallbackError } from './bindingModel';
 import styles from './SiwcBindDialog.module.scss';
 
 type Phase =
@@ -189,8 +189,9 @@ export function SiwcBindDialog({
       fail('siwc.expired');
       return;
     }
-    if (!isSiwcCallbackValid(callback, current.state)) {
-      setMessage('siwc.invalid_callback');
+    const callbackError = siwcCallbackError(callback, current.state, current.url);
+    if (callbackError) {
+      setMessage(callbackError);
       return;
     }
     setSubmitting(true);
@@ -258,7 +259,7 @@ export function SiwcBindDialog({
               label={t('siwc.callback')}
               value={callback}
               onChange={(event) => setCallback(event.target.value)}
-              placeholder="http://127.0.0.1:1455/auth/callback?code=…&state=…&client_id=…"
+              placeholder="http://127.0.0.1:1455/auth/callback?code=…&state=…"
               hint={t('siwc.callback_hint')}
               autoComplete="off"
               spellCheck={false}

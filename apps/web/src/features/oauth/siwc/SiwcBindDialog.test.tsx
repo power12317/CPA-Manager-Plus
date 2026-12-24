@@ -65,6 +65,42 @@ afterEach(() => {
 });
 
 describe('SIWC binding dialog', () => {
+  it.each(['dynamic_agent_client', 'oaiapp_saved'])(
+    'validates the callback against the pending registration %s',
+    async (client) => {
+      mocks.start.mockResolvedValueOnce({
+        status: 'ok',
+        flow: 'siwc_bind',
+        state: 'session',
+        expires_in: 300,
+        url: 'https://auth.openai.com/api/accounts/authorize?state=session&client_id=' + client,
+      });
+      await act(async () => {
+        view = create(createElement(SiwcBindDialog, { requestScope: scope, onClose: vi.fn() }));
+      });
+      await click('siwc.start');
+      const callback =
+        'http://127.0.0.1:1455/auth/callback?code=a%2Bb&scope=chatgpt.tokens.use.direct+offline_access&state=session&iss=https%3A%2F%2Fauth.openai.com';
+      act(() =>
+        view.root
+          .findAllByType(Input)
+          .find((node) => node.props.label === 'siwc.callback')!
+          .props.onChange({ target: { value: callback } })
+      );
+      await click('siwc.submit');
+      if (client === 'dynamic_agent_client') {
+        expect(mocks.callback).not.toHaveBeenCalled();
+        expect(JSON.stringify(view.toJSON())).toContain('siwc.missing_client_id');
+      } else {
+        expect(mocks.callback).toHaveBeenCalledExactlyOnceWith(
+          scope,
+          callback,
+          expect.any(AbortSignal)
+        );
+      }
+    }
+  );
+
   it('submits the unchanged issued-client callback and verifies the saved credential before success', async () => {
     await act(async () => {
       view = create(createElement(SiwcBindDialog, { requestScope: scope, onClose: vi.fn() }));
